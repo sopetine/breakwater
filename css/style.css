@@ -29,6 +29,7 @@ h1 {font:1000 clamp(46px,8.2vw,112px)/1 Arial,sans-serif;transform:scaleX(.72);t
 .objective {color:#dce2e4;letter-spacing:1.8px;margin:0 0 36px}
 em {margin:0 7px;color:var(--amber)}
 .grid {display:grid;grid-template-columns:1fr 1fr;gap:18px}
+.level {grid-column:1/-1}
 label {display:grid;gap:7px;color:#bfced6;font-size:11px;min-width:0}
 select,input {width:100%;color:#fff;font:600 15px Arial;letter-spacing:.2px}
 select {appearance:none;background:linear-gradient(45deg,transparent 50%,#afbdc8 50%) right 19px center/5px 5px no-repeat,linear-gradient(135deg,#afbdc8 50%,transparent 50%) right 14px center/5px 5px no-repeat,#172936e6}
@@ -111,6 +112,8 @@ small {font-size:10px;display:block;color:var(--phosphor-dim)}
   h1 {font-size:40px;margin:0 0 4px}
   .objective {margin-bottom:10px}
   .grid {gap:8px 16px}
+  .menu>.grid {grid-template-columns:repeat(3,1fr)}
+  .level {grid-column:span 2}
   label {gap:3px}
   #custom {margin:10px 0}
   summary {padding:11px 0}

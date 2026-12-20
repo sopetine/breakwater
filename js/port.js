@@ -16,31 +16,103 @@ CS.Port = (() => {
     enemy.width = enemy.height = 112;
     scene.enemyLayer = enemy.getContext('2d');
     scene.lamps = [];
-    walls.slice(4).forEach(({x,y,w,h}, i) => {
-      if (i % 3 !== 1) return;
+    const lamps = map.lamps || walls.slice(4).filter((w,i) => i%3 === 1)
+      .map(({x,y,w,h}) => [x+w*.54,y+h+4]);
+    lamps.forEach(([x,y],i) => {
       const k = scene.mapMult;
-      const lx = (x + w * .54) * k, ly = (y + h + 4) * k;
+      const lx = x*k, ly = y*k;
       if (CS.collidesWall(lx, ly, 2)) return;
       const r = 290 * Math.sqrt(k);
-      scene.lamps.push({x:lx, y:ly, r, cold:i % 2 === 0, poly:scene.vis.computeCircle(lx,ly,r,80)});
+      scene.lamps.push({x:lx, y:ly, r, cold:i % 2 === 1, poly:scene.vis.computeCircle(lx,ly,r,80)});
     });
     scene.night = Number(CS.Settings.timeOfDay === 'night');
   }
 
-  function paint(c, sun, map, concrete) {
-    const {width: W, height: H, walls} = map;
-    let seed = 291;
-    const rand = () => (seed = seed * 16807 % 2147483647) / 2147483647;
-    function rect(x,y,w,h,color) {
-      c.fillStyle = color;
-      c.fillRect(x,y,w,h);
+  function dustGround(c,map,rect,rand) {
+    const {width: W,height: H} = map;
+    // Sand, offset limestone paving, and the worn road through Long.
+    rect(0,0,W,H,'#e4bb80');
+    for (const [x,y,w,h] of [[640,312,512,176],[384,432,392,240],[640,672,128,184],
+        [1320,1184,88,352],[784,1520,112,368]]) {
+      rect(x,y,w,h,'#b79970');
+      for (let j=0;j<h;j+=16) for (let k=(j%32 ? -15 : 0);k<w;k+=30) {
+        const l=Math.max(0,k), r=Math.min(w,k+30);
+        rect(x+l,y+j,r-l-1,15,['#e7ce9e','#d8bb8b','#ebd1a4','#dec093'][Math.floor(rand()*4)]);
+      }
     }
+    for (const [x,y,w,h] of [[1152,160,128,1536],[544,544,608,120],[768,1184,420,128],
+        [256,896,128,672],[64,2016,640,128],[784,1312,112,208]]) {
+      rect(x,y,w,h,'#9c714b72');
+      for (const t of [6,28,72,101]) {
+        if (h>w) rect(x+t,y,4,h,'#75412718');
+        else rect(x,y+t,w,4,'#75412718');
+      }
+    }
+    for (let j=0;j<8;j++) {
+      rect(640,800+8*j,64,7,'#fae7bed4');
+      rect(640,805+8*j,64,3,'#65391f94');
+    }
+    const site=map.sites[0];
+    c.save();
+    c.translate(site.x,site.y-18);
+    c.rotate(-.09);
+    c.strokeStyle=c.fillStyle='#ac321ad9';
+    c.lineWidth=4;
+    c.beginPath(); c.ellipse(0,0,29,30,.05,0,Math.PI*2); c.stroke();
+    c.font='900 51px Arial'; c.fillText(site.label,-18,18);
+    c.restore();
+    for (const [x,y,angle] of [[835,388,0],[884,604,0],[1207,849,-1.57],[689,940,-1.57],
+        [540,1496,0],[1192,1252,-1.57]]) {
+      c.save(); c.translate(x,y); c.rotate(angle);
+      c.fillStyle=c.strokeStyle='#a43a24b8'; c.lineWidth=5;
+      c.font='900 36px Arial'; c.fillText('A',-36,12);
+      c.beginPath(); c.moveTo(0,0); c.lineTo(38,0); c.moveTo(24,-13); c.lineTo(38,0); c.lineTo(24,13); c.stroke();
+      c.restore();
+    }
+  }
+
+  function roof(c,rect,rand,a,b,i,kind) {
+    rect(0,0,a,b,'#492e23');
+    if (kind === 'door') {
+      rect(1,1,a-2,b-2,'#865539');
+      for (let x=4;x<a;x+=6) rect(x,1,1,b-2,'#c99462');
+      for (const x of [3,a-6]) rect(x,0,3,b,'#453b30');
+      return;
+    }
+    rect(2,2,a-4,b-4,'#ebd0a1');
+    for (let x=12;x<a-3;x+=20) rect(x,2,1,b-4,'#7e574782');
+    if (b<22) return;
+    rect(8,8,a-16,b-16,'#765543');
+    rect(11,12,a-20,b-21,['#cf976d','#c4905e','#e1b780','#c7ac85','#cb956f'][i%5]);
+    rect(10,10,a-18,4,'#67432e96');
+    rect(10,10,5,b-18,'#67432e87');
+    for(let x=28;x<a-43 && b>52;x+=100+Math.floor(rand()*120)){
+      // Roof vents, shade cloth and water tanks
+      const y=17+Math.floor(rand()*Math.min(70,b-49));
+      if (rand()<.45 && b>77 && x+70<a) {
+        rect(x+4,y+5,55,29,'#4c342957');
+        rect(x,y,55,28, i%2 ? '#b44e30' : '#388583');
+        for(let k=4;k<55;k+=10) rect(x+k,y,4,28,'#ffe0a8b3');
+        rect(x,y+25,55,3,'#49353392');
+      } else if (rand()<.5) {
+        rect(x+4,y+5,26,20,'#4c34298c');
+        rect(x,y,26,20,'#eddcbb');
+        for(let k=3;k<24;k+=3) rect(x+k,y+3,2,14,'#686456');
+      } else {
+        for(const [dx,dy,r,col] of [[6,6,12,'#472f2980'],[0,0,12,'#514437'],[0,0,10,'#b29772'],[-1,-1,8,'#518185'],[-3,-3,3,'#87aeaa']]){
+          c.fillStyle=col;c.beginPath();c.arc(x+11+dx,y+11+dy,r,0,Math.PI*2);c.fill();
+        }
+      }
+    }
+  }
+
+  function quayGround(c,map,concrete,rect,rand) {
+    const {width: W, height: H, walls} = map;
     const edge = walls[0].h;
     rect(0,0,W,H,'#194453');
     for (let i=0; i<27000; i++) {
       rect(rand()*W,rand()*H,rand()*38,rand()*3,rand()>.5?'#9ddedc30':'#011b2e56');
     }
-    c.save();
     c.beginPath(); c.rect(edge-12,edge-12,W-2*edge+24,H-2*edge+24); c.clip();
     for (let x=0; x<W; x+=860) for (let y=0; y<H; y+=860) c.drawImage(concrete,x,y,860,860);
     rect(0,0,W,H,'#56463326');
@@ -61,10 +133,25 @@ CS.Port = (() => {
       c.font='900 82px Arial'; c.fillStyle='#fff8d0ad'; c.fillText(label,x-30,y+29);
       for(let i=0;i<9;i++) rect(x-64+i*15,y+60,8,9,'#efa035bc');
     }
+  }
+
+  function paint(c, sun, map, concrete) {
+    const {width: W, height: H, walls} = map;
+    let seed = 291;
+    const rand = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+    function rect(x,y,w,h,color) {
+      c.fillStyle = color;
+      c.fillRect(x,y,w,h);
+    }
+    const dust = map === CS.MAPS.dust;
+    const objects = dust ? walls : walls.slice(4);
+    const edge = walls[0].h;
+    if (dust) dustGround(c,map,rect,rand);
+    else { c.save(); quayGround(c,map,concrete,rect,rand); }
     // Layered projection softens the distant edge of the cast shadow.
-    for(const {x,y,w,h} of walls.slice(4)) {
+    for(const {x,y,w,h} of objects) {
       const d = Math.min(58,Math.min(w,h)*.67);
-      c.strokeStyle='#fff2bc70'; c.lineWidth=2; c.strokeRect(x-10,y-10,w+20,h+20);
+      if (!dust) { c.strokeStyle='#fff2bc70'; c.lineWidth=2; c.strokeRect(x-10,y-10,w+20,h+20); }
       c.save();
       c.shadowColor='#12151cda'; c.shadowBlur=16;
       rect(x,y,w,h,'#28211f');
@@ -77,17 +164,22 @@ CS.Port = (() => {
       }
     }
     for (const wall of walls) sun.clearRect(wall.x,wall.y,wall.w,wall.h);
-    for(const [i,{x,y,w,h}] of walls.slice(4).entries()) {
+    for(const [i,{x,y,w,h,kind}] of objects.entries()) {
       c.save();
       c.translate(x,y);
       let a=w,b=h;
       if(h>w) { c.translate(w,0); c.rotate(Math.PI/2); a=h;b=w; }
+      if (dust && kind !== 'box') {
+        roof(c,rect,rand,a,b,i,kind);
+        c.restore();
+        continue;
+      }
       rect(0,0,a,b,'#262c2c');
       rect(2,2,a-4,b-4,['#984a35','#406671','#9e753e','#425e59','#656b70','#325266'][i%6]);
       const ramp=c.createLinearGradient(0,0,0,b);
       ramp.addColorStop(0,'#fff3c941'); ramp.addColorStop(.55,'#ffdbb10a'); ramp.addColorStop(1,'#0b182350');
       rect(3,3,a-6,b-6,ramp);
-      if (a/b > 1.55) {
+      if (!dust && a/b > 1.55) {
         for(let u=10;u<a-9;u+=9) {
           rect(u,7,4,b-14,'#090d1652'); rect(u+4,7,1,b-14,'#fff3cd6a');
         }
@@ -108,6 +200,15 @@ CS.Port = (() => {
       }
       for(let j=0;j<a*b/37;j++) rect(rand()*a,rand()*b,rand()*5,rand()*2,rand()>.4?'#371c1466':'#ffe5b446');
       c.restore();
+    }
+    if (dust) {
+      c.save();
+      c.globalCompositeOperation='overlay';
+      c.globalAlpha=.78;
+      for(let x=0;x<W;x+=690) for(let y=0;y<H;y+=690) c.drawImage(concrete,x,y,690,690);
+      c.restore();
+      for(let i=0;i<58000;i++) rect(rand()*W,rand()*H,rand()*3,rand()*2,rand()>.5?'#562c1042':'#fff3da60');
+      return;
     }
     for(let i=0;i<4;i++){
       const len=i%2?H:W;

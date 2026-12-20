@@ -803,6 +803,7 @@ CS.MainScene = class extends Phaser.Scene {
     if (nextMap !== this.mapId || nextMult !== this.mapMult) {
       CS.Settings.map = nextMap;
       CS.Settings.mapSize = Object.keys(CS.MAP_SCALES).find(k => CS.MAP_SCALES[k] === nextMult) || 'small';
+      document.getElementById('set-level').value = nextMap;
       const sizeSelect = document.getElementById('set-map');
       if (sizeSelect) sizeSelect.value = CS.Settings.mapSize;
       CS.pendingMap = nextMap;
@@ -925,7 +926,7 @@ CS.MainScene = class extends Phaser.Scene {
     const targets = this.bots
       .filter(b => b !== bot && b.patrolTarget)
       .map(b => [b.patrolTarget.x, b.patrolTarget.y]);
-    const points = CS.Spawns.concat(CS.DEPLOYMENT_ANCHORS.map(([x, y]) => [x * CS.WORLD_W, y * CS.WORLD_H]));
+    const points = this.mapId === 'dust' ? CS.Spawns : CS.Spawns.concat(CS.DEPLOYMENT_ANCHORS.map(([x, y]) => [x * CS.WORLD_W, y * CS.WORLD_H]));
     const validPoints = points.filter(sp => !CS.collidesWall(sp[0], sp[1], 13));
     const available = validPoints.filter(sp => {
       const [x, y] = sp;
@@ -1261,10 +1262,10 @@ CS.MainScene = class extends Phaser.Scene {
     this.updateHUD();
   }
 
-  // Spread the initial deployment across opposite diagonals; later respawns stay random.
+  // Cargo uses diagonal anchors. Dust has dedicated deployment points.
   pickInitialSpawn(team, used, deploymentIndex = 0) {
     const anchor = CS.DEPLOYMENT_ANCHORS[deploymentIndex % CS.DEPLOYMENT_ANCHORS.length];
-    const diagonal = CS.openPointNear(anchor[0] * CS.WORLD_W, anchor[1] * CS.WORLD_H, 16, used);
+    const diagonal = this.mapId !== 'dust' && CS.openPointNear(anchor[0] * CS.WORLD_W, anchor[1] * CS.WORLD_H, 16, used);
     if (diagonal) return diagonal;
     const points = (team === 'blue' ? CS.BlueSpawns : CS.RedSpawns)
       .filter(sp => !CS.collidesWall(sp[0], sp[1], 13));

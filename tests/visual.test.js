@@ -82,12 +82,12 @@ test('aim ellipse follows the shot axes and covers two standard deviations', () 
   assert.ok(ellipse[2] >= 6 && ellipse[3] >= 8);
 });
 
-test('Cargo Quay starts large with maximum night darkness', () => {
-  assert.deepEqual(Object.keys(CS.MAPS), ['quay']);
-  assert.equal(CS.Settings.map, 'quay');
+test('Dust2 2x2 starts large with maximum night darkness', () => {
+  assert.deepEqual(Object.keys(CS.MAPS), ['dust','quay']);
+  assert.equal(CS.Settings.map, 'dust');
   assert.equal(CS.Settings.mapSize, 'large');
   assert.equal(CS.Settings.darkness, 1);
-  assert.deepEqual([CS.WORLD_W,CS.WORLD_H], [4480,3040]);
+  assert.deepEqual([CS.WORLD_W,CS.WORLD_H], [3200,4672]);
 });
 
 test('firing keeps cover and the blind side hidden while allies can see around them', () => {

@@ -2,13 +2,17 @@
 
 [Play in your browser](https://sopetine.github.io/breakwater/)
 
-A top-down team shooter set in a container port. Play solo with bots or bring a second player onto the blue team. First team to ten kills wins.
+A top-down team shooter with two maps, Dust2 2×2 and Cargo Quay. Play solo with bots or bring a second player onto the blue team. First team to ten kills wins.
 
 ![Breakwater harbor](assets/harbor.webp)
 
 ## Playing
 
-Cargo Quay starts at Large size with night darkness set to 100%. Choose the map size on the main menu. Match settings control team sizes and nighttime darkness. Press **T** during play to change lighting. Night reduces bot detection range as well as your own peripheral vision. Allies share sight lines.
+Dust2 2×2 starts at Large size with night darkness set to 100%. Choose Cargo Quay or change the map size on the main menu. The 2×2 name refers to the layout. Set team sizes separately in Match settings.
+
+The Dust2 2×2 layout is adapted from the supplied `de_dust2_2x2.bsp`. It has one site, A. The 2D projection joins overlapping passages at ground level and simplifies angled walls and doors. Both maps use team deathmatch.
+
+Press **T** during play to change lighting. Night reduces bot detection range as well as your own peripheral vision. Allies share sight lines.
 
 Bright ground is directly visible. Muted areas are visible only to teammates. Dark ground is outside the team’s view. Enemies fade gradually at the edges of your peripheral vision. Behind cover, only exposed parts of their bodies and weapons are visible. Firing keeps your blind side hidden.
 
