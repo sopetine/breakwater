@@ -134,8 +134,13 @@ CS.Port = (() => {
     fog.fillRect(sx,sy,CS.VIEW_W,CS.VIEW_H);
     function reveal(vis) {
       s.polygonPath(fog,vis.polygon,vis.origin.x,vis.origin.y);
+      fog.save();
+      fog.translate(vis.origin.x,vis.origin.y);
+      fog.rotate(vis.angle);
+      fog.scale(1,vis.widthScale);
       fog.fillStyle = vis.falloff(fog);
       fog.fill();
+      fog.restore();
     }
     // Fade within each raycast polygon. Nothing is blurred through a wall.
     fog.globalCompositeOperation = 'destination-out';
@@ -146,13 +151,6 @@ CS.Port = (() => {
     fog.fillRect(sx,sy,CS.VIEW_W,CS.VIEW_H);
     fog.globalCompositeOperation = 'destination-out';
     reveal(s.vis);
-    if (s.flashPoly) {
-      fog.save();
-      s.polygonPath(fog,s.flashPoly,s.player.x,s.player.y);
-      fog.clip();
-      glow(fog,s.player.x,s.player.y,s.flashRadius,'0,0,0',s.muzzleIllum/s.muzzleIllumMax);
-      fog.restore();
-    }
     // Make the tops of obstacles readable without revealing ground behind them.
     fog.fillStyle = 'rgba(0,0,0,.37)';
     fog.beginPath();
@@ -196,6 +194,13 @@ CS.Port = (() => {
     }
     ctx.globalCompositeOperation = 'lighter';
     glow(ctx,sx+215+Math.sin(s.elapsed*.13)*92,sy+55,850,'255,188,100',.12*(1-n));
+    // Tint the visible ground under the fog so firing preserves the rear fade.
+    if (s.muzzleIllum > 0) {
+      s.polygonPath(ctx,s.vis.polygon,p.x,p.y);
+      ctx.clip();
+      const f = s.muzzleIllum / s.muzzleIllumMax;
+      glow(ctx,p.x,p.y,s.muzzleIllumR*.55,'255,200,130',.16*f*f);
+    }
     ctx.restore();
     drawFog(s,sx,sy);
     ctx.save();
@@ -215,22 +220,11 @@ CS.Port = (() => {
     ctx.restore();
   }
 
-  // Project shot dispersion onto fixed screen axes. Each arm starts one
-  // standard deviation out, with a minimum gap for close targets.
-  function gaps(a,scale) {
-    const c = Math.cos(a.baseAngle), s = Math.sin(a.baseAngle);
-    return {
-      x: Math.max(4/scale, Math.hypot(a.dispA*c,a.dispP*s)/3),
-      y: Math.max(4/scale, Math.hypot(a.dispA*s,a.dispP*c)/3),
-    };
-  }
-
   function aim(s) {
     const ctx = s.octx, p = s.player, w = CS.Weapons[p.weaponSlot];
     const scale = CS.Input.pxPerUnit || 1;
     const a = s.getAimPoint();
     const point = s.targeting ? s.getGrenadeTarget() : {x:a.tx, y:a.ty};
-    const gap = s.targeting ? {x:7/scale,y:7/scale} : gaps(a,scale);
     let color = '#85ff7a';
     ctx.save();
     if (s.targeting) {
@@ -252,18 +246,18 @@ CS.Port = (() => {
     if (s.hitmarkerT > 0) color = '#ff5c4a';
     ctx.translate(Math.round(point.x),Math.round(point.y));
     ctx.scale(1/scale,1/scale);
-    const x = Math.round(gap.x*scale), y = Math.round(gap.y*scale);
+    // Scatter has a standard deviation of 1/3 along each shot axis.
+    const rx = s.targeting ? 95*scale : w.melee ? 7 : Math.max(7,a.dispA*scale*2/3);
+    const ry = s.targeting || w.melee ? rx : Math.max(10,a.dispP*scale*2/3);
     ctx.beginPath();
-    ctx.moveTo(-x-7,0); ctx.lineTo(-x,0);
-    ctx.moveTo(x,0); ctx.lineTo(x+7,0);
-    ctx.moveTo(0,-y-7); ctx.lineTo(0,-y);
-    ctx.moveTo(0,y); ctx.lineTo(0,y+7);
-    ctx.lineCap = 'square';
-    ctx.strokeStyle = '#06100feb'; ctx.lineWidth = 4; ctx.stroke();
-    ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.stroke();
-    ctx.fillStyle = '#06100f'; ctx.fillRect(-2,-2,4,4);
-    ctx.fillStyle = color; ctx.fillRect(-1,-1,2,2);
+    ctx.ellipse(0,0,rx,ry,a.baseAngle,0,Math.PI*2);
+    ctx.fillStyle = color + '16'; ctx.fill();
+    ctx.strokeStyle = '#06100fd9'; ctx.lineWidth = 3.5; ctx.stroke();
+    ctx.strokeStyle = color; ctx.lineWidth = 1.6; ctx.stroke();
+    ctx.beginPath(); ctx.arc(0,0,2,0,Math.PI*2);
+    ctx.strokeStyle = '#06100f'; ctx.lineWidth = 2.5; ctx.stroke();
+    ctx.fillStyle = color; ctx.fill();
     ctx.restore();
   }
-  return {build,light,aim,gaps};
+  return {build,light,aim};
 })();

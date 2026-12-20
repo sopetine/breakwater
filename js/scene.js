@@ -357,7 +357,7 @@ CS.MainScene = class extends Phaser.Scene {
     for (let i = 0; i < 3; i++) {
       this.particles.push({ type: 'dust', x: mx, y: my, vx: Math.cos(p.angle) * (40 + Math.random() * 60) + (Math.random() - 0.5) * 30, vy: Math.sin(p.angle) * (40 + Math.random() * 60) + (Math.random() - 0.5) * 30, life: 0.4, maxLife: 0.4, size: 3 + Math.random() * 4, friction: 0.9 });
     }
-    // muzzle flash briefly lights the area around the local player (360°, incl. behind)
+    // Muzzle light for the local player
     if (p === this.player) {
       this.muzzleIllum = this.muzzleIllumMax;
       this.muzzleIllumR = p.weaponSlot === 2 ? 540 : 460;
@@ -560,7 +560,7 @@ CS.MainScene = class extends Phaser.Scene {
     const day = CS.Settings.timeOfDay === 'day';
     for (const v of this.visInstances) {
       v.coneRange = day ? 1450 : 1150;
-      v.nearRadius = day ? 355 : 290;
+      v.nearRadius = day ? 90 : 70;
     }
     this.darkAlpha = day ? 0.68 : 0.76 + 0.24 * CS.Settings.darkness;
   }
@@ -1004,21 +1004,30 @@ CS.MainScene = class extends Phaser.Scene {
       const leadT = distT / R.bulletSpeed * 0.6;
       const desired = Math.atan2(t.y + t.sprite.body.velocity.y * leadT - bot.y, t.x + t.sprite.body.velocity.x * leadT - bot.x)
         + Math.sin(this.elapsed * 3 + bot.phase) * 0.07 * (1 - bot.accuracy * 0.5)
-        + (Math.random() - 0.5) * 0.05 * (1 - bot.accuracy);
+        + Math.sin(this.elapsed * 9 + bot.phase) * .025 * (1 - bot.accuracy);
       desiredAngle = desired;
       bot.strafeT -= dt;
       if (bot.strafeT <= 0) { bot.strafeDir *= -1; bot.strafeT = 0.7 + Math.random() * 0.8; }
-      const perp = bot.angle + Math.PI / 2 * bot.strafeDir;
+      const fx = Math.cos(desired), fy = Math.sin(desired);
       let radial = 0;
       if (bot.suppressedT > 0) { bot.suppressedT -= dt; radial = -1; } // retreat under fire
       else if (distT < 190 || (bot.hp < 40 && distT < 300)) radial = -1;
       else if (distT > 430) radial = 1;
-      let dx = Math.cos(perp) * 0.85 + Math.cos(bot.angle) * radial;
-      let dy = Math.sin(perp) * 0.85 + Math.sin(bot.angle) * radial;
-      if (CS.collidesWall(bot.x + dx*36, bot.y + dy*36, 16)) {
-        bot.strafeDir *= -1;
-        dx = -Math.cos(perp); dy = -Math.sin(perp);
+      // Check the opposite step before changing sides in tight cover.
+      let side = .85 * bot.strafeDir;
+      const blocked = k => CS.collidesWall(bot.x + (fx*radial - fy*k)*36,
+        bot.y + (fy*radial + fx*k)*36, 16);
+      if (blocked(side)) {
+        if (!blocked(-side)) {
+          side *= -1;
+          bot.strafeDir *= -1;
+          bot.strafeT = .7;
+        } else {
+          side = 0;
+          if (blocked(0)) radial = 0;
+        }
       }
+      const dx = fx*radial - fy*side, dy = fy*radial + fx*side;
       const dl = Math.hypot(dx, dy) || 1;
       tvx = dx / dl * bot.speed * 0.75; tvy = dy / dl * bot.speed * 0.75;
 
@@ -1068,10 +1077,14 @@ CS.MainScene = class extends Phaser.Scene {
       }
       if (dx || dy) {
         desiredAngle = Math.atan2(dy, dx);
-        tvx = dx * bot.speed * 0.8; tvy = dy * bot.speed * 0.8;
+        const goal = target || bot.patrolTarget;
+        const distance = Math.hypot(goal.x - bot.x, goal.y - bot.y);
+        const facing = Math.max(0, Math.cos(desiredAngle - bot.angle));
+        const pace = bot.speed * .8 * facing * Math.min(1, (distance - 25) / 65);
+        tvx = dx * pace; tvy = dy * pace;
         // stuck detection -> sidestep
         const spd = Math.hypot(bot.sprite.body.velocity.x, bot.sprite.body.velocity.y);
-        if (spd < 12) {
+        if (spd < 12 && facing > .6) {
           bot.stuckT += dt;
           if (bot.stuckT > 0.5) {
             bot.strafeDir *= -1;
@@ -1083,12 +1096,13 @@ CS.MainScene = class extends Phaser.Scene {
       }
     }
 
-    const k = 1 - Math.exp(-10 * dt);
-    bot.sprite.setVelocity(
-      bot.sprite.body.velocity.x + (tvx - bot.sprite.body.velocity.x) * k,
-      bot.sprite.body.velocity.y + (tvy - bot.sprite.body.velocity.y) * k
-    );
-    CS.turnActor(bot, desiredAngle, dt);
+    // Limit acceleration even on a complete strafe reversal. Ease into the final heading.
+    const v = bot.sprite.body.velocity;
+    const ax = tvx - v.x, ay = tvy - v.y;
+    const k = Math.min(1, bot.speed * 5 * dt / (Math.hypot(ax,ay) || 1));
+    bot.sprite.setVelocity(v.x + ax*k, v.y + ay*k);
+    const turn = Math.abs(CS.angleDiff(desiredAngle, bot.angle));
+    CS.turnActor(bot, desiredAngle, dt, Math.min(los ? 8 : 5.5, turn * 13));
     bot.sprite.setAlpha(bot.invuln > 0 && Math.sin(this.elapsed * 18) > 0 ? 0.45 : 1);
   }
 
@@ -1378,10 +1392,6 @@ CS.MainScene = class extends Phaser.Scene {
     this.playerAura.setVisible(p.alive);
     this.playerAura.setAlpha(0.15 + 0.04 * Math.sin(this.elapsed * 3));
     this.playerAura.setScale(1.25 + 0.05 * Math.sin(this.elapsed * 2));
-    // bot visibility: own vision polygon, muzzle flash, or allied optics
-    const flashF = this.muzzleIllum > 0 ? this.muzzleIllum / this.muzzleIllumMax : 0;
-    this.flashRadius = this.muzzleIllumR * (0.35 + 0.65 * flashF);
-    this.flashPoly = flashF > 0 ? this.vis.computeCircle(p.x, p.y, this.flashRadius) : null;
     // pass 1: sync positions + allied optics polygons
     this.allyPolys = [];
     for (const bot of this.bots) {
@@ -1391,7 +1401,7 @@ CS.MainScene = class extends Phaser.Scene {
         if (bot.vis.polygon.length) this.allyPolys.push(bot.vis.polygon);
       }
     }
-    // pass 2: visibility from player polygon, flash, or allied polygons
+    // pass 2: visibility from player or allied polygons
     for (const bot of this.bots) {
       bot.shadow.setPosition(bot.x+9, bot.y+7).setScale(1.25);
       if (bot.aura) {
@@ -1399,6 +1409,7 @@ CS.MainScene = class extends Phaser.Scene {
         bot.aura.setAlpha(0.32 + 0.12 * Math.sin(this.elapsed * 4 + bot.phase));
       }
       const visible = bot.alive && (bot.team === 'blue' || this.pointVisible(bot.x, bot.y));
+      if (visible && !bot.human) CS.Sprites.stepBot(bot,dt);
       bot.sprite.setVisible(visible);
       bot.shadow.setVisible(visible);
       if (bot.aura) bot.aura.setVisible(visible && bot.alive);
@@ -1456,10 +1467,9 @@ CS.MainScene = class extends Phaser.Scene {
     } else this.ui.kia.classList.add('hidden');
   }
 
-  // is a world point inside any active vision (player, allies, muzzle flash)?
+  // is a world point inside any active vision (player or allies)?
   pointVisible(x, y) {
     if (this.vis.contains(x, y)) return true;
-    if (this.flashPoly && this.vis.containsIn(this.flashPoly, x, y)) return true;
     for (const poly of this.allyPolys) if (this.vis.containsIn(poly, x, y)) return true;
     return false;
   }
@@ -1485,7 +1495,6 @@ CS.MainScene = class extends Phaser.Scene {
     for (const bot of this.bots) {
       if (bot.team === 'blue' && bot.alive && bot.vis) this.appendPolygon(ctx, bot.vis.polygon, bot.x, bot.y);
     }
-    if (this.flashPoly) this.appendPolygon(ctx, this.flashPoly, p.x, p.y);
     ctx.clip();
   }
 
@@ -1505,21 +1514,6 @@ CS.MainScene = class extends Phaser.Scene {
   drawOverlay(dt) {
     const p = this.player, ctx = this.octx;
     CS.Port.light(this, dt);
-    // warm muzzle-light tint while the flash polygon is active
-    if (this.flashPoly) {
-      ctx.save();
-      this.polygonPath(ctx, this.flashPoly, p.x, p.y);
-      ctx.clip();
-      ctx.globalCompositeOperation = 'lighter';
-      const f = this.muzzleIllum / this.muzzleIllumMax;
-      const wr = this.muzzleIllumR * 0.55;
-      const wg = ctx.createRadialGradient(p.x, p.y, 10, p.x, p.y, wr);
-      wg.addColorStop(0, `rgba(255,200,130,${0.16 * f * f})`);
-      wg.addColorStop(1, 'rgba(255,200,130,0)');
-      ctx.fillStyle = wg;
-      ctx.beginPath(); ctx.arc(p.x, p.y, wr, 0, Math.PI * 2); ctx.fill();
-      ctx.restore();
-    }
     ctx.save();
     this.clipVisible(ctx);
     ctx.globalCompositeOperation = 'lighter';

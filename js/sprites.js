@@ -23,65 +23,66 @@ CS.Sprites = (() => {
     red:  { main: '#d84a4a', dark: '#8f2c2c', light: '#f29a9a', helmet: '#5e2222', gear: '#33201f' },
   };
 
-  function drawSoldier(ctx, team, weapon) {
+  function drawSoldier(ctx, team, weapon, step = 0, lateral = false) {
     const C = TEAM[team];
-    const cx = 32, cy = 32; // facing +x (right)
-    // legs
-    ctx.fillStyle = '#1d2126';
-    rr(ctx, 15, 21, 15, 8, 3);
-    rr(ctx, 15, 35, 15, 8, 3);
-    ctx.fillStyle = '#12151a'; // boots
-    rr(ctx, 13, 21, 5, 8, 2);
-    rr(ctx, 13, 35, 5, 8, 2);
-    // knee pads
-    ctx.fillStyle = C.gear;
-    rr(ctx, 24, 21, 5, 8, 2);
-    rr(ctx, 24, 35, 5, 8, 2);
-    // backpack (behind torso)
-    ctx.fillStyle = C.gear; ctx.strokeStyle = 'rgba(0,0,0,0.4)'; ctx.lineWidth = 1;
-    rr(ctx, 17, 25, 9, 14, 3); ctx.stroke();
-    ctx.fillStyle = C.dark;
-    ctx.fillRect(19, 28, 5, 3); ctx.fillRect(19, 33, 5, 3);
+    const cy = 32; // facing +x
+    for (const side of [-1,1]) {
+      const x = 13 + (lateral ? 0 : step*side*7);
+      const y = cy - 4 + side * (7 + (lateral ? step*5 : 0));
+      ctx.fillStyle = '#232c39';
+      rr(ctx, x+2, y, 30-x, 8, 3);
+      ctx.fillStyle = '#0b1019';
+      rr(ctx, x-2, y, 8, 8, 2);
+      ctx.fillStyle = '#475465';
+      ctx.fillRect(x, y+1, 2, 5);
+      ctx.fillStyle = C.dark;
+      rr(ctx, x+6, y, 5, 8, 2);
+    }
+    // Armoured pack and buckles
+    ctx.fillStyle = C.gear; ctx.strokeStyle = '#0e1521'; ctx.lineWidth = 1.5;
+    rr(ctx, 15, 24, 10, 16, 3); ctx.stroke();
+    ctx.fillStyle = C.light;
+    ctx.fillRect(16, 27, 5, 2); ctx.fillRect(16, 35, 5, 2);
     // torso with radial shading
     const tg = ctx.createRadialGradient(26, cy - 4, 2, 30, cy, 17);
     tg.addColorStop(0, C.light); tg.addColorStop(0.45, C.main); tg.addColorStop(1, C.dark);
     ctx.fillStyle = tg;
     ctx.strokeStyle = C.light; ctx.lineWidth = 1.2;
     ctx.beginPath(); ctx.ellipse(30, cy, 14, 12, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-    // vest + pouches
-    ctx.fillStyle = C.dark;
-    ctx.beginPath(); ctx.ellipse(32, cy, 9, 8, 0, 0, Math.PI * 2); ctx.fill();
+    // Shoulder plates move opposite the boots. The hands stay on the rifle.
+    for (const side of [-1,1]) {
+      const x = 26 - step*side*2, y = cy + side*12;
+      const grip = side < 0 && weapon === 'm4' ? 48 : 40;
+      ctx.beginPath();
+      ctx.moveTo(x,y); ctx.lineTo(36,y); ctx.lineTo(grip,cy+side*4);
+      ctx.lineCap = ctx.lineJoin = 'round';
+      ctx.lineWidth = 9; ctx.strokeStyle = '#101722'; ctx.stroke();
+      ctx.lineWidth = 6; ctx.strokeStyle = C.dark; ctx.stroke();
+      ctx.fillStyle = C.main; ctx.lineWidth = 1.5; ctx.strokeStyle = C.gear;
+      rr(ctx,x-5,y-5,12,10,4); ctx.stroke();
+      ctx.fillStyle = C.light;
+      ctx.fillRect(x-2,y-4,6,2);
+      ctx.fillRect(x+3,y-2,2,5);
+      ctx.fillStyle = '#141d2a';
+      rr(ctx,grip-4,cy+side*5-3,7,6,2);
+    }
+    // Helmet shell, headset and visor
+    const shell = ctx.createRadialGradient(29,28,1,31,32,9);
+    shell.addColorStop(0,C.light); shell.addColorStop(.42,C.main); shell.addColorStop(1,C.helmet);
+    ctx.lineWidth = 2; ctx.strokeStyle = '#111725'; ctx.fillStyle = shell;
+    ctx.beginPath(); ctx.arc(31,cy,8,0,Math.PI*2); ctx.fill(); ctx.stroke();
     ctx.fillStyle = C.gear;
-    rr(ctx, 29, cy - 6, 4, 4, 1); rr(ctx, 29, cy + 2, 4, 4, 1);
-    ctx.strokeStyle = C.light; ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.moveTo(26, cy - 6); ctx.lineTo(38, cy - 6); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(26, cy + 6); ctx.lineTo(38, cy + 6); ctx.stroke();
-    // shoulder pads
-    ctx.fillStyle = C.main; ctx.strokeStyle = C.dark;
-    ctx.beginPath(); ctx.arc(26, 19, 5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-    ctx.beginPath(); ctx.arc(26, 45, 5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-    // arms to weapon grip
-    ctx.strokeStyle = C.main; ctx.lineWidth = 5; ctx.lineCap = 'round';
-    ctx.beginPath(); ctx.moveTo(28, 21); ctx.lineTo(41, 27); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(28, 43); ctx.lineTo(41, 37); ctx.stroke();
-    // gloves
-    ctx.fillStyle = C.gear;
-    ctx.beginPath(); ctx.arc(42, 27, 3.2, 0, Math.PI * 2); ctx.fill();
-    ctx.beginPath(); ctx.arc(42, 37, 3.2, 0, Math.PI * 2); ctx.fill();
-    // helmet / head with NVG mount
-    ctx.fillStyle = C.helmet; ctx.strokeStyle = 'rgba(0,0,0,0.5)';
-    ctx.beginPath(); ctx.arc(34, cy, 6.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = C.light;
-    ctx.beginPath(); ctx.arc(32, cy - 2, 2.2, 0, Math.PI * 2); ctx.fill(); // helmet glint
+    rr(ctx,28,21,7,4,1); rr(ctx,28,39,7,4,1);
     ctx.fillStyle = '#10141a';
-    ctx.fillRect(38, cy - 1.5, 3, 3); // NVG mount at front
+    rr(ctx,35,26,5,12,2);
+    ctx.fillStyle = '#b2eafa'; ctx.fillRect(36,27,2,5);
     // weapon
     if (weapon === 'm4') {
-      ctx.fillStyle = '#14161a'; rr(ctx, 35, 29, 6, 6, 1);           // stock
+      ctx.fillStyle = '#14161a'; rr(ctx, 38, 29, 6, 6, 1);           // stock
       ctx.fillStyle = '#23272e'; rr(ctx, 39, 28, 17, 6, 1);          // body
-      ctx.fillStyle = '#3a4048'; ctx.fillRect(41, 27, 13, 2);        // rail highlight
-      ctx.fillStyle = '#1a1d22'; rr(ctx, 44, 34, 4, 7, 1);           // magazine
-      ctx.fillStyle = '#0e1013'; ctx.fillRect(54, 29, 4, 4);         // muzzle
+      ctx.fillStyle = '#748493'; ctx.fillRect(41, 28, 13, 1);        // rail highlight
+      ctx.fillStyle = '#1a1d22'; rr(ctx, 44, 34, 4, 5, 1);           // magazine
+      ctx.fillStyle = '#0e1013'; ctx.fillRect(54, 29, 6, 4);         // muzzle
     } else if (weapon === 'deagle') {
       ctx.fillStyle = '#2a2e35'; rr(ctx, 39, 29, 12, 5, 1);
       ctx.fillStyle = '#4a5058'; ctx.fillRect(39, 28, 12, 2);        // slide
@@ -159,6 +160,13 @@ CS.Sprites = (() => {
         drawSoldier(x, team, weapon);
         add(`soldier_${team}_${weapon}`, c);
       }
+      for (const gait of ['walk','strafe']) {
+        for (const step of [-3,-2,-1,1,2,3]) {
+          const c = makeCanvas(64,64);
+          drawSoldier(c.getContext('2d'),team,'m4',step/3,gait === 'strafe');
+          add(`soldier_${team}_${gait}_${step}`,c);
+        }
+      }
     }
 
     // small blood stain (droplets, drips)
@@ -205,5 +213,26 @@ CS.Sprites = (() => {
 
   }
 
-  return { build };
+  function stepBot(bot,dt) {
+    const dx = bot.x - (bot.stepX ?? bot.x), dy = bot.y - (bot.stepY ?? bot.y);
+    bot.stepX = bot.x; bot.stepY = bot.y;
+    const distance = Math.hypot(dx,dy);
+    let key = `soldier_${bot.team}_m4`;
+    if (distance <= 10*dt) {
+      // Rendering can run faster than the physics clock.
+      bot.stepIdle = (bot.stepIdle || 0) + dt;
+      if (bot.stepIdle < .05) return;
+    } else if (distance < 32) {
+      bot.stepIdle = 0;
+      // One stride per 56 world units, independent of frame rate and bot speed.
+      bot.stride = ((bot.stride ?? bot.phase) + distance*Math.PI/28) % (2*Math.PI);
+      const step = Math.round(Math.sin(bot.stride)*3);
+      const along = dx*Math.cos(bot.angle) + dy*Math.sin(bot.angle);
+      const gait = Math.abs(along) < .7*distance ? 'strafe' : 'walk';
+      if (step) key = `soldier_${bot.team}_${gait}_${step}`;
+    }
+    if (bot.sprite.texture.key !== key) bot.sprite.setTexture(key);
+  }
+
+  return { build, stepBot };
 })();

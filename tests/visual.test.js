@@ -7,7 +7,7 @@ const vm = require('node:vm');
 const root = path.resolve(__dirname, '..');
 global.window = global;
 global.Phaser = { Scene: class { constructor() {} } };
-for (const file of ['js/world.js', 'js/scene.js', 'js/visibility.js', 'js/port.js']) {
+for (const file of ['js/world.js', 'js/entities.js', 'js/sprites.js', 'js/scene.js', 'js/visibility.js', 'js/port.js']) {
   vm.runInThisContext(fs.readFileSync(path.join(root, file), 'utf8'));
 }
 
@@ -66,12 +66,20 @@ test('multiplayer snapshots carry the day/night mode', () => {
   }
 });
 
-test('crosshair stays upright and projects the shot spread onto both axes', () => {
-  const aim = {dispA:30, dispP:51, baseAngle:0};
-  assert.deepEqual(CS.Port.gaps(aim,1), {x:10,y:17});
-  aim.baseAngle = Math.PI/2;
-  assert.deepEqual(CS.Port.gaps(aim,1), {x:17,y:10});
-  assert.deepEqual(CS.Port.gaps(aim,.2), {x:20,y:20});
+test('aim ellipse follows the shot axes and covers two standard deviations', () => {
+  let ellipse;
+  const ctx = {
+    save(){}, translate(){}, scale(){}, beginPath(){}, fill(){}, stroke(){}, restore(){},
+    arc(){}, fillRect(){}, ellipse(...args){ ellipse = args; },
+  };
+  CS.Input = {pxPerUnit:1};
+  const a = {tx:100,ty:100,dispA:30,dispP:51,baseAngle:.72};
+  const scene = {octx:ctx,player:{weaponSlot:1},getAimPoint:()=>a,muzzlePoint:()=>({x:90,y:90})};
+  CS.Port.aim(scene);
+  assert.deepEqual(ellipse.slice(0,5),[0,0,20,34,.72]);
+  CS.Input.pxPerUnit = .2;
+  CS.Port.aim(scene);
+  assert.ok(ellipse[2] >= 6 && ellipse[3] >= 8);
 });
 
 test('Cargo Quay starts large with maximum night darkness', () => {
@@ -82,7 +90,7 @@ test('Cargo Quay starts large with maximum night darkness', () => {
   assert.deepEqual([CS.WORLD_W,CS.WORLD_H], [4480,3040]);
 });
 
-test('containers stop both direct sight and flash vision, but allies can see around them', () => {
+test('firing keeps cover and the blind side hidden while allies can see around them', () => {
   CS.setMap('quay', 2);
   const {x,y} = CS.PLAYER_SPAWN;
   const scene = new CS.MainScene();
@@ -90,34 +98,62 @@ test('containers stop both direct sight and flash vision, but allies can see aro
   scene.vis.compute(x,y,0);
   scene.allyPolys = [];
   assert.ok(scene.pointVisible(x+180,y));
-  scene.flashPoly = scene.vis.computeCircle(x,y,950);
+  scene.muzzleIllum = .14;
+  assert.ok(!scene.pointVisible(x-160,y));
   assert.ok(!scene.pointVisible(x+800,y));
   const ally = new CS.Visibility();
   scene.allyPolys.push(ally.compute(x+800,y-120,Math.PI/2));
   assert.ok(scene.pointVisible(x+800,y));
 });
 
-test('open side and rear sight expand and the rear fades over a longer distance', () => {
+test('rear sight fades just behind the boots while the sides remain open', () => {
   CS.setMap('quay', 2);
   const {x,y} = CS.PLAYER_SPAWN;
   const vis = new CS.Visibility();
-  vis.compute(x,y,0);
-  assert.ok(vis.contains(x-310,y));
-  assert.ok(vis.contains(x,y-390));
-  assert.ok(!vis.contains(x-400,y));
-  const stops = [];
-  let circles;
-  vis.falloff({
-    createRadialGradient(...args) {
-      circles = args;
-      return {addColorStop(t, color) { stops.push([t,color]); }};
+  const scene = new CS.MainScene();
+  scene.visInstances = [vis];
+  const previous = CS.Settings.timeOfDay;
+  try {
+    for (const mode of ['day','night']) {
+      CS.Settings.timeOfDay = mode;
+      scene.applyDayParams();
+      for (const angle of [0, .85, Math.PI, -Math.PI/2]) {
+        vis.compute(x,y,angle);
+        const sees = d => vis.contains(x+Math.cos(angle)*d,y+Math.sin(angle)*d);
+        assert.ok(sees(-25) && !sees(-100) && sees(150));
+      }
+      vis.compute(x,y,0);
+      assert.ok(vis.contains(x,y-390));
+      let circles;
+      vis.falloff({
+        createRadialGradient(...args) {
+          circles = args;
+          return {addColorStop(){}};
+        }
+      });
+      const [ix,iy,ir,ox,oy,or] = circles;
+      assert.equal(iy,oy);
+      assert.equal(or-ox, mode === 'day' ? 90 : 70);
+      assert.ok(ir-ix >= 13 && ir-ix <= 24);
+      assert.ok(ix+ir < ox+or);
     }
-  });
-  const [ix,iy,ir,ox,oy,or] = circles;
-  assert.equal(iy,oy);
-  const rearFade = (ix-ir) - (ox-or);
-  const frontFade = (ox+or) - (ix+ir);
-  assert.ok(rearFade > 300 && rearFade > frontFade);
-  assert.equal(stops[0][1], 'rgba(0,0,0,1)');
-  assert.equal(stops.at(-1)[1], 'rgba(0,0,0,0)');
+  } finally {
+    CS.Settings.timeOfDay = previous;
+  }
+});
+
+test('bot footsteps follow travel, hold between physics ticks and settle at rest', () => {
+  const sprite = {texture:{key:'soldier_blue_m4'},setTexture(key){this.texture.key=key;}};
+  const bot = {x:0,y:0,angle:0,phase:0,team:'blue',sprite};
+  const tick = () => CS.Sprites.stepBot(bot,1/120);
+  tick();
+  bot.x += 14;
+  tick();
+  tick();
+  assert.equal(sprite.texture.key,'soldier_blue_walk_3');
+  bot.y += 7;
+  tick();
+  assert.equal(sprite.texture.key,'soldier_blue_strafe_2');
+  for (let i=0;i<8;i++) tick();
+  assert.equal(sprite.texture.key,'soldier_blue_m4');
 });

@@ -5,7 +5,7 @@ window.CS = window.CS || {};
 CS.Visibility = class {
   constructor() {
     this.coneRange = 1450;
-    this.nearRadius = 355;
+    this.nearRadius = 90;
     this.rays = 240;
     this.polygon = [];         // [{x,y}] around full circle, angular order
     this.origin = { x: 0, y: 0 };
@@ -34,38 +34,38 @@ CS.Visibility = class {
   compute(ox, oy, aimAngle, dead = false) {
     const front = dead ? 90 : this.coneRange;
     const back = dead ? 90 : this.nearRadius;
-    const offset = (front - back) / 2;
     this.origin.x = ox; this.origin.y = oy;
-    this.centerX = ox + Math.cos(aimAngle) * offset;
-    this.centerY = oy + Math.sin(aimAngle) * offset;
+    this.angle = aimAngle;
+    this.offset = (front - back) / 2;
     this.radius = (front + back) / 2;
+    // Widen the ellipse across the shoulders without adding range behind.
+    this.widthScale = dead ? 1 : 1.65;
     this.polygon = [];
-    for (const a of this.rayAngles(ox, oy, this.rays, true, front)) {
-      // Intersect this ray with the forward-offset circle, stopping at the first wall.
-      const axial = offset * Math.cos(a - aimAngle);
-      const reach = axial + Math.sqrt(axial * axial + front * back);
+    const range = this.offset + this.radius * this.widthScale;
+    for (const a of this.rayAngles(ox, oy, this.rays, true, range)) {
+      const c = Math.cos(a - aimAngle);
+      const k = c*c + (1 - c*c) / (this.widthScale * this.widthScale);
+      const axial = this.offset * c;
+      const reach = (axial + Math.sqrt(axial * axial + k * front * back)) / k;
       const {x, y} = CS.rayWall(ox, oy, a, reach);
       this.polygon.push({x, y});
     }
     return this.polygon;
   }
 
+  // In aim-local coordinates both circles are stretched by widthScale.
   falloff(ctx) {
-    const {x, y} = this.origin;
-    // Moving the inner circle slightly forward keeps the front bright while
-    // giving the longest transition to the area behind the player.
-    const dx = this.centerX - x, dy = this.centerY - y;
-    const rear = this.radius - Math.hypot(dx, dy);
-    const inner = this.radius - rear * .65;
-    const g = ctx.createRadialGradient(x + dx*1.18, y + dy*1.18, inner,
-      this.centerX, this.centerY, this.radius);
+    const front = (this.offset + this.radius) * .88;
+    const back = this.offset === 0 ? 32 : 18;
+    const g = ctx.createRadialGradient((front-back)/2, 0, (front+back)/2,
+      this.offset, 0, this.radius);
     for (const [t,alpha] of [[0,1],[.15,.96],[.35,.72],[.55,.4],[.8,.10],[1,0]]) {
       g.addColorStop(t,'rgba(0,0,0,' + alpha + ')');
     }
     return g;
   }
 
-  /* full-circle raycast polygon: line-of-sight in all directions (muzzle flash) */
+  /* full-circle raycast polygon: line-of-sight in all directions (lamps and explosions) */
   computeCircle(ox, oy, range, rays = 140, corners = true) {
     const pts = [];
     for (const a of this.rayAngles(ox, oy, rays, corners, range)) {

@@ -98,3 +98,24 @@ test('pause and resume control the physics world', () => {
   s.togglePause();
   assert.deepEqual(calls,['pause','resume']);
 });
+
+test('a patrolling bot turns into a reversal and brakes on approach', () => {
+  const scene = new CS.MainScene();
+  scene.elapsed = 0;
+  const {x,y} = CS.PLAYER_SPAWN;
+  const velocity = {x:0,y:0};
+  const bot = {
+    sprite:{x,y,body:{velocity},setRotation(){},setAlpha(){},
+      setVelocity(x,y){Object.assign(velocity,{x,y});}},
+    angle:0,alive:true,speed:160,targetT:1,memoryT:0,patrolT:4,
+    patrolTarget:{x:x-160,y},invuln:0,fireCd:0,stuckT:0,flowT:1,
+  };
+  scene.updateBot(bot,.05);
+  assert.ok(Math.abs(bot.angle) <= .35 && velocity.x === 0);
+  bot.angle = Math.PI;
+  for (let i=0;i<8;i++) scene.updateBot(bot,.05);
+  assert.ok(velocity.x < -120);
+  bot.patrolTarget.x = x-45;
+  for (let i=0;i<4;i++) scene.updateBot(bot,.05);
+  assert.ok(velocity.x < 0 && velocity.x > -65);
+});
