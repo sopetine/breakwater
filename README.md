@@ -53,6 +53,8 @@ Solo play uses local assets. Versus tries a direct WebRTC connection using PeerJ
 
 The guest HUD shows the time in milliseconds from sending a control update to receiving the host’s reply. Movement, aim, weapon switches and firing effects run locally. The host confirms positions, hits, damage and scores. A high reading can still delay other players and hit confirmation.
 
+If the host stops confirming controls for a second, the guest returns to the last confirmed position and sees **Waiting for host**. Play resumes automatically when confirmations return. Keep the host tab active if the browser suspends background tabs.
+
 Share the invite only with a trusted friend. The browsers use the room code to encrypt game data for the relay with Web Crypto (AES-GCM). Use HTTPS or localhost. Older six-character invitations support direct connections only. If an older room times out, refresh both clients and create a new room.
 
 ## Local development

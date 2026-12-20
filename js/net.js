@@ -17,7 +17,8 @@ CS.Net = {
     const host = this.role === 'host';
     el.textContent = this.room + (host ? ' · Blue · ' + (this.guestConnected ? 'Red joined' : 'Waiting for Red') : ' · Red · Host on Blue');
     if (this.conn?.open && this.conn === this.relay) el.textContent += ' · Relay';
-    if (!host && CS.scene?.rtt) el.textContent += ' · ' + Math.round(CS.scene.rtt) + ' ms';
+    if (!host && CS.scene?.state === 'syncing') el.textContent = 'Waiting for host · Syncing position…';
+    else if (!host && CS.scene?.rtt) el.textContent += ' · ' + Math.round(CS.scene.rtt) + ' ms';
     el.classList.remove('hidden');
     document.getElementById('pause-copy').classList.toggle('hidden',!host);
   },
@@ -124,8 +125,20 @@ CS.Net = {
         this.sendSnapshot(scene.makeSnapshot());
       } else this.status('Red joined. Press Deploy to start.');
     });
+    let backgroundTime;
     conn.on('data', data => {
-      if (this.conn === conn) CS.scene?.onRemoteInput(data);
+      if (this.conn !== conn) return;
+      CS.scene?.onRemoteInput(data);
+      // Hidden tabs lose animation frames. While inputs still arrive, run
+      // Phaser physics on the host clock without rendering the canvas.
+      if (!document.hidden || CS.scene?.state !== 'playing') { backgroundTime = null; return; }
+      if (data?.kind !== 'in') return;
+      const now = performance.now(), step = 1000/60;
+      backgroundTime = Math.max(backgroundTime ?? now,now-100);
+      while (backgroundTime + step <= now) {
+        backgroundTime += step;
+        CS.game.headlessStep(backgroundTime,step);
+      }
     });
     conn.on('close', () => {
       clearTimeout(disconnectTimer);
@@ -192,6 +205,8 @@ CS.Net = {
       if (data.fields) {
         data.actors = data.actors.map(row => Object.fromEntries(data.fields.map((key,i)=>[key,row[i]])));
       }
+      // Never start a guest simulation before the host assigns its Red actor.
+      if (!data.actors.some(a=>a.id === data.me && a.team === 'red')) return;
       if (CS.scene?.netRole === 'guest' && CS.scene.state !== 'menu' && !CS.pendingStart) {
         CS.scene.applySnapshot(data);
         return;

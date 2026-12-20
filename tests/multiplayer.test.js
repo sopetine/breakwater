@@ -125,3 +125,71 @@ test('old acknowledgements cannot undo a guest weapon change, but the host still
   s.applyNetActor(p,{...state,weaponSlot:2,ammo:4},160);
   assert.equal(p.ammo,4);
 });
+
+test('a host without input timestamps still corrects the guest position and loadout', () => {
+  const s=new CS.MainScene();
+  const p=s.player={netId:8,netTarget:{},alive:true,x:1330,y:500,weaponSlot:1,ammo:29,
+    sprite:{setPosition(x,y){this.x=x;this.y=y;return this;},setRotation(){}}};
+  s.state='playing'; s.lastAck=0; s.weaponAt=50; s.moves=[{at:80,dx:20,dy:0}];
+  s.applyNetActor(p,{id:8,x:700,y:400,alive:true,weaponSlot:1,ammo:27});
+  assert.deepEqual([p.x,p.y,p.sprite.x,p.sprite.y,p.ammo,s.moves.length],[700,400,700,400,27,0]);
+});
+
+test('the host releases held movement and auto-fire when guest updates stop', () => {
+  const s=new CS.MainScene();
+  let velocity;
+  s.state='playing';
+  s.guestActor={alive:true,invuln:0,fireCd:0,bloom:0,weaponSlot:1,speed:235,
+    sprite:{x:240,y:240,setRotation(){},setVelocity(...v){velocity=v;}}};
+  CS.Input={mouse:{}};
+  s.getAimPoint=()=>({});
+  s.tryFire=()=>assert.fail('stale input cannot keep firing');
+  s.onRemoteInput({kind:'in',keys:{KeyD:true},mouse:{x:300,y:240},fire:true,at:20});
+  s.remoteInputAt-=1500;
+  s.updateRemoteActor(.016);
+  assert.deepEqual(velocity,[0,0]);
+});
+
+test('a frozen host rolls back prediction and receives neutral inputs until it replies', () => {
+  const s=new CS.MainScene(), sent=[];
+  s.netRole='guest'; s.state='playing'; s.confirmedAt=performance.now()-2000;
+  s.inputT=0; s.moves=[{dx:30}]; s.bullets=[]; s.flashes=[]; s.grenadeList=[];
+  const p=s.player={netId:8,netTarget:{id:8,x:300,y:400,alive:true,weaponSlot:1,ammo:25},
+    x:680,y:400,alive:true,weaponSlot:1,sprite:{setPosition(){return this;},setRotation(){},setVelocity(){}}};
+  CS.Input={keys:{KeyD:true},mouse:{x:420,y:400,down:true,justDown:true}};
+  const net=CS.Net;
+  CS.Net={sendInput:m=>sent.push(m),showRoom(){}};
+  s.updatePlayer=()=>assert.fail('prediction must stop');
+  for (const fn of ['updateVisuals','drawOverlay','updateHUD','updateCamera']) s[fn]=()=>{};
+  try {
+    s.updateGuest(.016);
+    assert.equal(s.state,'syncing');
+    assert.deepEqual([p.x,p.y,p.ammo,s.moves.length],[300,400,25,0]);
+    assert.equal(sent.length,1);
+    assert.deepEqual([sent[0].kind,sent[0].keys,sent[0].fire],['in',{},false]);
+  } finally { CS.Net=net; }
+});
+
+test('a hidden host advances physics from elapsed host time while guest controls arrive', t => {
+  const {EventEmitter}=require('node:events');
+  const conn=new EventEmitter();
+  const net=Object.assign(Object.create(CS.Net),{conn});
+  const prev=CS.scene;
+  let now=100, steps=0;
+  t.mock.method(performance,'now',()=>now);
+  global.document={hidden:true};
+  CS.scene={state:'playing',onRemoteInput(){}};
+  CS.game={headlessStep(){steps++;}};
+  t.after(()=>{delete global.document; delete CS.game; CS.scene=prev;});
+  net.onConnection(conn,null);
+  const input=()=>conn.emit('data',{kind:'in',at:1e8});
+  input();
+  now+=35;
+  input();
+  input();
+  assert.equal(steps,2);
+  document.hidden=false;
+  now+=40;
+  input();
+  assert.equal(steps,2);
+});

@@ -541,11 +541,11 @@ CS.MainScene = class extends Phaser.Scene {
 
   // ================= UPDATE =================
   update(time, delta) {
-    if (this.state !== 'playing') return;
+    if (this.state !== 'playing' && this.state !== 'syncing') return;
     const dt = Math.min(delta / 1000, 0.05);
     this.elapsed += dt;
     this.updateCamera(dt);
-    if (CS.updateMouseWorld) CS.updateMouseWorld();
+    if (CS.updateMouseWorld && !document.hidden) CS.updateMouseWorld();
     this.applyDayParams();
     if (this.netRole === 'guest') { this.updateGuest(dt); return; }
     const input = CS.Input;
@@ -722,10 +722,17 @@ CS.MainScene = class extends Phaser.Scene {
       this.setTimeOfDay(data.timeOfDay);
       return;
     }
-    if (data?.kind === 'in' && Number.isFinite(data.mouse?.x) && Number.isFinite(data.mouse?.y)) this.remoteInput = data;
+    if (data?.kind === 'in' && Number.isFinite(data.mouse?.x) && Number.isFinite(data.mouse?.y)) {
+      this.remoteInput = data;
+      this.remoteInputAt = performance.now();
+    }
   }
 
   updateRemoteActor(dt) {
+    if (this.remoteInput && performance.now()-this.remoteInputAt > 500) {
+      this.remoteInput = null;
+      this.endScope(this.guestActor);
+    }
     const a = this.guestActor, inp = this.remoteInput;
     a.x = a.sprite.x; a.y = a.sprite.y;
     if (!a.alive) {
@@ -767,7 +774,8 @@ CS.MainScene = class extends Phaser.Scene {
       timeOfDay: CS.Settings.timeOfDay, darkness: CS.Settings.darkness,
       grenades: this.grenadeList.map(g=>({...g})), blasts: this.blasts.map(b=>({...b})),
       scoreBlue: this.scoreBlue, scoreRed: this.scoreRed,
-      ack:this.remoteInput?.at,
+      ack:this.remoteInput?.at || 0,
+      hits:this.guestActor?.hits || 0,
       me: this.guestActor ? this.guestActor.id : null,
       actors,
       bullets: this.bullets.filter(b => !b.owner?.remote).map(b => ({ x: Math.round(b.x), y: Math.round(b.y), px: Math.round(b.px), py: Math.round(b.py), team: b.team, weapon:b.weapon })),
@@ -813,6 +821,30 @@ CS.MainScene = class extends Phaser.Scene {
   updateGuest(dt) {
     const {keys,mouse} = CS.Input;
     const at = performance.now();
+    // A socket can stay open while one direction of the match is frozen.
+    if (at-this.confirmedAt > 1000 && this.state !== 'syncing') {
+      this.state = 'syncing';
+      this.targeting = false;
+      this.player.sprite.setVelocity(0,0);
+      this.applyNetActor(this.player,this.player.netTarget);
+      this.bullets = this.bullets.filter(b=>b.owner !== this.player);
+      this.flashes = this.flashes.filter(f=>!f.local);
+      this.grenadeList = this.grenadeList.filter(g=>!g.local);
+      this.inputT = 0;
+      CS.Net.showRoom();
+    }
+    if (this.state === 'syncing') {
+      mouse.down = mouse.justDown = false;
+      this.inputT -= dt;
+      if (this.inputT <= 0) {
+        this.inputT = .1;
+        CS.Net.sendInput({kind:'in',at,keys:{},mouse:{x:mouse.x,y:mouse.y},fire:false});
+      }
+      this.updateVisuals(dt);
+      this.drawOverlay(dt);
+      this.updateHUD();
+      return;
+    }
     if (mouse.justDown) CS.Net.sendInput({kind:'tap',x:mouse.x,y:mouse.y});
     this.updatePlayer(dt);
     const held = {};
@@ -851,6 +883,16 @@ CS.MainScene = class extends Phaser.Scene {
     this.scoreBlue = s.scoreBlue; this.scoreRed = s.scoreRed;
     const previousState = this.state;
     this.state = s.state;
+    const now = performance.now();
+    const ack = s.ack || 0;
+    // Older hosts send positions without timestamps. A zero timestamp from
+    // a current host means it has not received a fresh control packet yet.
+    const fresh = s.ack == null || ack > this.lastAck || this.player.netId !== s.me || previousState === 'paused';
+    if (fresh) this.confirmedAt = now;
+    if (previousState === 'syncing') {
+      if (!fresh && s.state === 'playing') this.state = 'syncing';
+      else { this.inputT = 0; this.lastControls = null; CS.Net.showRoom(); }
+    }
     if (s.state === 'paused') {
       CS.Input.mouse.down = CS.Input.mouse.justDown = false;
       this.player.scoping = false; this.player.focus = 0;
@@ -859,9 +901,8 @@ CS.MainScene = class extends Phaser.Scene {
     if (s.state === 'playing') document.getElementById('end-screen').classList.add('hidden');
     this.grenadeList = this.grenadeList.filter(g=>g.local).concat(s.grenades.filter(g=>g.ownerId !== s.me));
     this.blasts = s.blasts;
-    const ack = s.ack || 0;
     if (ack > this.lastAck) {
-      const sample = Math.max(0,performance.now()-ack);
+      const sample = Math.max(0,now-ack);
       this.rtt = this.rtt ? .85*this.rtt + .15*sample : sample;
       if (!this.pingAt || performance.now()-this.pingAt > 1000) {
         this.pingAt = performance.now();
@@ -871,7 +912,16 @@ CS.MainScene = class extends Phaser.Scene {
     const seen = new Set();
     for (const d of s.actors) {
       seen.add(d.id);
-      if (d.id === s.me) { this.applyNetActor(this.player,d,ack); continue; }
+      if (d.id === s.me) {
+        if (this.player.netId === s.me) {
+          if (s.hits > this.player.hits) { this.hitmarkerT = .12; CS.SFX.hitmarker(); }
+          if (d.hp < this.player.hp) { this.vignetteFlash = 1; CS.SFX.hurt(); }
+        }
+        this.player.hits = s.hits || 0;
+        // On very slow links follow the host instead of replaying seconds of movement.
+        this.applyNetActor(this.player,d,now-ack > 1000 ? 0 : ack);
+        continue;
+      }
       let actor = this.bots.find(b => b.netId === d.id);
       if (!actor) {
         actor = CS.makeActor(this, { x: d.x, y: d.y, team: d.team, name: d.name, speed: 150, human: !!d.human });
@@ -924,8 +974,13 @@ CS.MainScene = class extends Phaser.Scene {
         a.scoping = false; a.focus = 0; a.bloom = 0;
         this.updateCamera(0,true);
       }
+    } else if (local && !ack) {
+      a.x = d.x; a.y = d.y;
+      a.sprite.setPosition(d.x,d.y);
+      this.moves = []; this.correction = null;
+      this.weaponAt = this.throwAt = 0;
     } else if (local && ack > this.lastAck) this.reconcileMovement(d,ack);
-    a.netTarget = { x: d.x, y: d.y, angle: d.angle };
+    a.netTarget = d;
     a.hp = d.hp; a.maxHp = d.maxHp;
     if (!local || !this.throwAt || ack > this.throwAt) a.grenades=d.grenades;
     a.respawnT=d.respawnT;
@@ -1269,6 +1324,7 @@ CS.MainScene = class extends Phaser.Scene {
   // ================= DAMAGE =================
   damageEntity(e, dmg, attackerTeam, attacker, hx, hy, hitAngle, sprayAngle) {
     if (!e.alive || e.invuln > 0 || this.state !== 'playing') return;
+    if (attacker?.remote) attacker.hits = (attacker.hits || 0) + 1;
     e.hp -= dmg;
     if (e !== this.player) e.suppressedT = 1.2;
     const hx2 = hx != null ? hx : e.x, hy2 = hy != null ? hy : e.y;
@@ -1732,6 +1788,7 @@ CS.MainScene = class extends Phaser.Scene {
       this.physics.resume();
       this.state = 'playing';
       document.getElementById('pause-screen').classList.add('hidden');
+      if (this.guestActor) CS.Net.sendSnapshot(this.makeSnapshot());
     }
   }
 

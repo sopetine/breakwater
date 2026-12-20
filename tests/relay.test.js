@@ -99,7 +99,10 @@ test('compact relay frames restore every actor field and leave direct frames unc
   const host = Object.assign(Object.create(CS.Net),{role:'host',conn,relay:conn});
   const actors = Array.from({length:10},(_,id)=>({id,team:id%2?'blue':'red',name:'BOT',alive:true,
     hp:100,x:id*123,y:367,angle:1.2,weaponSlot:1,ammo:16,reloading:false}));
-  const frame = {kind:'snap',ack:1,actors};
+  const frame = {kind:'snap',me:2,ack:1,actors};
+  conn.emit('data',{...frame,me:null});
+  conn.emit('data',{...frame,me:1});
+  assert.equal(received,undefined);
   const original = JSON.stringify(frame);
   conn.send = data=>{
     const wire = JSON.stringify(data);
