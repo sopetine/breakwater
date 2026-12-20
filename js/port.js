@@ -12,6 +12,9 @@ CS.Port = (() => {
     }
     scene.add.image(0, 0, key).setOrigin(0).setDisplaySize(CS.WORLD_W, CS.WORLD_H);
     scene.sun = scene.add.image(0,0,'sun-'+key).setOrigin(0).setDisplaySize(CS.WORLD_W,CS.WORLD_H).setDepth(2);
+    const enemy = document.createElement('canvas');
+    enemy.width = enemy.height = 112;
+    scene.enemyLayer = enemy.getContext('2d');
     scene.lamps = [];
     walls.slice(4).forEach(({x,y,w,h}, i) => {
       if (i % 3 !== 1) return;
@@ -137,7 +140,6 @@ CS.Port = (() => {
       fog.save();
       fog.translate(vis.origin.x,vis.origin.y);
       fog.rotate(vis.angle);
-      fog.scale(1,vis.widthScale);
       fog.fillStyle = vis.falloff(fog);
       fog.fill();
       fog.restore();
@@ -160,6 +162,36 @@ CS.Port = (() => {
     ctx.globalAlpha = s.darkAlpha;
     ctx.drawImage(fog.canvas,sx,sy);
     ctx.globalAlpha = 1;
+  }
+
+  // The caller clips to the exact wall silhouettes. Use the fog alpha for
+  // peripheral falloff independently of how dark the scenery is set to be.
+  function drawEnemy(s,actor,sx,sy) {
+    const c = s.enemyLayer, fog = s.fog.canvas;
+    const x = Math.round(actor.x), y = Math.round(actor.y);
+    const u = x-sx, v = y-sy, size = c.canvas.width, r = size/2;
+    if (u < -r || v < -r || u >= fog.width+r || v >= fog.height+r) return;
+    c.clearRect(0,0,size,size);
+    // A weapon poking around a corner must not reveal a name, glow or shadow.
+    if (u >= 4 && v >= 4 && u < fog.width-4 && v < fog.height-4) {
+      c.drawImage(actor.shadow.texture.getSourceImage(),r+9-40,r+7-25,80,50);
+      if (actor.elite) glow(c,r,r,46,'255,217,112',.32+.12*Math.sin(s.elapsed*4+actor.phase));
+      s.drawIdentifier(c,actor,r,r);
+      c.globalCompositeOperation = 'destination-out';
+      c.drawImage(fog,u-4,v-4,8,8,0,0,size,size);
+      c.globalCompositeOperation = 'source-over';
+    }
+    c.save();
+    c.translate(r,r);
+    c.rotate(actor.angle);
+    c.imageSmoothingEnabled = false;
+    c.globalAlpha = actor.sprite.alpha;
+    c.drawImage(actor.sprite.texture.getSourceImage(),-32,-32);
+    c.restore();
+    c.globalCompositeOperation = 'destination-out';
+    c.drawImage(fog,u-r,v-r,size,size,0,0,size,size);
+    c.globalCompositeOperation = 'source-over';
+    s.octx.drawImage(c.canvas,x-r,y-r);
   }
 
   function light(s,dt) {
@@ -207,7 +239,11 @@ CS.Port = (() => {
     s.clipVisible(ctx);
     ctx.globalCompositeOperation = 'destination-out';
     for (const actor of s.bots) {
-      if (actor.alive && actor.sprite.visible) glow(ctx,actor.x,actor.y,31,'0,0,0',.69);
+      if (actor.alive && actor.team === 'blue') glow(ctx,actor.x,actor.y,31,'0,0,0',.69);
+    }
+    ctx.globalCompositeOperation = 'source-over';
+    for (const actor of s.bots) {
+      if (actor.alive && actor.team === 'red') drawEnemy(s,actor,sx,sy);
     }
     ctx.globalCompositeOperation = 'lighter';
     for (const b of s.blasts) {

@@ -40,6 +40,11 @@ CS.makeActor = function (scene, opts) {
   sprite.body.setOffset(off, off);
   sprite.body.setCollideWorldBounds(true);
   const shadow = scene.add.image(opts.x, opts.y, 'shadow').setDepth(25);
+  // Keep unmasked enemies off the Phaser canvas, including the first frame.
+  if (opts.team === 'red') {
+    sprite.setVisible(false);
+    shadow.setVisible(false);
+  }
   return {
     id: nextId++,
     scene, sprite, shadow,

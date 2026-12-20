@@ -106,7 +106,7 @@ test('firing keeps cover and the blind side hidden while allies can see around t
   assert.ok(scene.pointVisible(x+800,y));
 });
 
-test('rear sight fades just behind the boots while the sides remain open', () => {
+test('side sight narrows symmetrically while rear and forward ranges stay fixed', () => {
   CS.setMap('quay', 2);
   const {x,y} = CS.PLAYER_SPAWN;
   const vis = new CS.Visibility();
@@ -123,7 +123,11 @@ test('rear sight fades just behind the boots while the sides remain open', () =>
         assert.ok(sees(-25) && !sees(-100) && sees(150));
       }
       vis.compute(x,y,0);
-      assert.ok(vis.contains(x,y-390));
+      for (const sign of [-1,1]) {
+        assert.ok(vis.contains(x,y+sign*260));
+        assert.ok(!vis.contains(x,y+sign*(mode === 'day' ? 390 : 320)));
+      }
+      assert.equal(vis.offset + vis.radius, mode === 'day' ? 1450 : 1150);
       let circles;
       vis.falloff({
         createRadialGradient(...args) {
@@ -156,4 +160,26 @@ test('bot footsteps follow travel, hold between physics ticks and settle at rest
   assert.equal(sprite.texture.key,'soldier_blue_strafe_2');
   for (let i=0;i<8;i++) tick();
   assert.equal(sprite.texture.key,'soldier_blue_m4');
+});
+
+test('a weapon can be visible past a corner while the enemy center stays hidden', () => {
+  CS.setMap('quay',2);
+  const scene = new CS.MainScene();
+  scene.vis = new CS.Visibility();
+  scene.allyPolys = [];
+  const {x,y} = CS.PLAYER_SPAWN;
+  scene.vis.compute(x,y,0);
+  assert.equal(scene.pointVisible(1440,2562),false);
+  assert.equal(scene.pointVisible(1440,2587),true);
+});
+
+test('a respawning enemy cannot flash through the mask on a guest screen', () => {
+  const scene = new CS.MainScene();
+  const makeSprite = () => ({setVisible(v){ this.visible = v; }});
+  for (const team of ['red','blue']) {
+    const actor = {team, alive:false, sprite:makeSprite(), shadow:makeSprite()};
+    scene.applyNetActor(actor,{alive:true});
+    assert.equal(actor.sprite.visible,team === 'blue');
+    assert.equal(actor.shadow.visible,team === 'blue');
+  }
 });

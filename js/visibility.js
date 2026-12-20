@@ -38,22 +38,18 @@ CS.Visibility = class {
     this.angle = aimAngle;
     this.offset = (front - back) / 2;
     this.radius = (front + back) / 2;
-    // Widen the ellipse across the shoulders without adding range behind.
-    this.widthScale = dead ? 1 : 1.65;
     this.polygon = [];
-    const range = this.offset + this.radius * this.widthScale;
-    for (const a of this.rayAngles(ox, oy, this.rays, true, range)) {
-      const c = Math.cos(a - aimAngle);
-      const k = c*c + (1 - c*c) / (this.widthScale * this.widthScale);
-      const axial = this.offset * c;
-      const reach = (axial + Math.sqrt(axial * axial + k * front * back)) / k;
+    // Intersect each ray with the forward-offset circle before testing cover.
+    for (const a of this.rayAngles(ox, oy, this.rays, true, front)) {
+      const axial = this.offset * Math.cos(a - aimAngle);
+      const reach = axial + Math.sqrt(axial * axial + front * back);
       const {x, y} = CS.rayWall(ox, oy, a, reach);
       this.polygon.push({x, y});
     }
     return this.polygon;
   }
 
-  // In aim-local coordinates both circles are stretched by widthScale.
+  // Both gradient circles are in aim-local coordinates.
   falloff(ctx) {
     const front = (this.offset + this.radius) * .88;
     const back = this.offset === 0 ? 32 : 18;

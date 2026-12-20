@@ -10,7 +10,7 @@ A top-down team shooter set in a container port. Play solo with bots or bring a 
 
 Cargo Quay starts at Large size with night darkness set to 100%. Choose the map size on the main menu. Match settings control team sizes and nighttime darkness. Press **T** during play to change lighting. Night reduces bot detection range as well as your own peripheral vision. Allies share sight lines.
 
-Bright ground is directly visible. Muted areas are visible only to teammates. Dark ground is outside the team’s view. You have wide peripheral vision, with a short fade directly behind you. Firing keeps your blind side hidden. Walls and containers still block sight at their edges.
+Bright ground is directly visible. Muted areas are visible only to teammates. Dark ground is outside the team’s view. Enemies fade gradually at the edges of your peripheral vision. Behind cover, only exposed parts of their bodies and weapons are visible. Firing keeps your blind side hidden.
 
 The ellipse shows where shots are likely to land. It rotates with your aim and widens with distance, movement and recoil. The dot marks your aim point within weapon range. Amber means cover is in the way, with a small square marking the first obstruction. A hit briefly turns the ellipse red.
 

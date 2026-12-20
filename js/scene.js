@@ -207,8 +207,6 @@ CS.MainScene = class extends Phaser.Scene {
         bot.maxHp = 150; bot.hp = 150;
         bot.accuracy = Math.min(0.95, bot.accuracy + 0.12);
         bot.dmgMult *= 1.25;
-        bot.aura = this.add.image(bot.x, bot.y, 'glow').setDepth(24)
-          .setBlendMode(Phaser.BlendModes.ADD).setTint(0xffd970).setScale(1.25).setAlpha(0.4);
       }
       this.bots.push(bot);
     };
@@ -869,7 +867,7 @@ CS.MainScene = class extends Phaser.Scene {
     a.weaponSlot = d.weaponSlot; a.ammo = d.ammo; a.reserve = d.reserve;
     if (d.alive && !a.alive) {
       a.alive = true;
-      a.sprite.setVisible(true); a.shadow.setVisible(true);
+      a.sprite.setVisible(a.team === 'blue'); a.shadow.setVisible(a.team === 'blue');
       if (a.sprite.body) a.sprite.body.enable = false;
     } else if (!d.alive && a.alive) {
       a.alive = false;
@@ -1322,7 +1320,7 @@ CS.MainScene = class extends Phaser.Scene {
       e.sprite.setTexture('soldier_blue_m4');
       e.bloom = 0; e.reloading = false; e.grenades = 2;
     }
-    e.sprite.setVisible(true); e.shadow.setVisible(true);
+    e.sprite.setVisible(e.team === 'blue'); e.shadow.setVisible(e.team === 'blue');
     e.sprite.setAlpha(1);
     if (e === this.player) this.updateCamera(0, true);
   }
@@ -1392,7 +1390,7 @@ CS.MainScene = class extends Phaser.Scene {
     this.playerAura.setVisible(p.alive);
     this.playerAura.setAlpha(0.15 + 0.04 * Math.sin(this.elapsed * 3));
     this.playerAura.setScale(1.25 + 0.05 * Math.sin(this.elapsed * 2));
-    // pass 1: sync positions + allied optics polygons
+    // Sync walking poses even when only a limb is visible.
     this.allyPolys = [];
     for (const bot of this.bots) {
       bot.x = bot.sprite.x; bot.y = bot.sprite.y;
@@ -1400,19 +1398,14 @@ CS.MainScene = class extends Phaser.Scene {
         bot.vis.compute(bot.x, bot.y, bot.angle);
         if (bot.vis.polygon.length) this.allyPolys.push(bot.vis.polygon);
       }
-    }
-    // pass 2: visibility from player or allied polygons
-    for (const bot of this.bots) {
+      if (bot.alive && !bot.human) CS.Sprites.stepBot(bot,dt);
+      if (bot.team === 'red') continue;
       bot.shadow.setPosition(bot.x+9, bot.y+7).setScale(1.25);
       if (bot.aura) {
         bot.aura.setPosition(bot.x, bot.y);
         bot.aura.setAlpha(0.32 + 0.12 * Math.sin(this.elapsed * 4 + bot.phase));
+        bot.aura.setVisible(bot.alive);
       }
-      const visible = bot.alive && (bot.team === 'blue' || this.pointVisible(bot.x, bot.y));
-      if (visible && !bot.human) CS.Sprites.stepBot(bot,dt);
-      bot.sprite.setVisible(visible);
-      bot.shadow.setVisible(visible);
-      if (bot.aura) bot.aura.setVisible(visible && bot.alive);
     }
 
     // particles + ambient dust motes
@@ -1496,6 +1489,30 @@ CS.MainScene = class extends Phaser.Scene {
       if (bot.team === 'blue' && bot.alive && bot.vis) this.appendPolygon(ctx, bot.vis.polygon, bot.x, bot.y);
     }
     ctx.clip();
+  }
+
+  drawIdentifier(ctx,actor,x,y) {
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.font = 'bold 12px monospace';
+    ctx.strokeStyle = '#0b151e';
+    ctx.lineWidth = 3;
+    const color = actor === this.player ? '#8fffbc' : actor.elite ? '#ffd970' :
+      actor.team === 'red' ? '#ff7770' : '#84c9ff';
+    ctx.fillStyle = '#101822';
+    ctx.fillRect(x-18,y-28,36,6);
+    ctx.fillStyle = color;
+    ctx.fillRect(x-17,y-27,Math.round(34*actor.hp/actor.maxHp),4);
+    if (actor === this.player) {
+      ctx.beginPath();
+      ctx.moveTo(x-6,y-45); ctx.lineTo(x+6,y-45); ctx.lineTo(x,y-38);
+      ctx.closePath(); ctx.stroke(); ctx.fill();
+    } else {
+      const label = actor.name === 'YOU' ? 'HOST' : (actor.elite ? '★ ' : '') + actor.name;
+      ctx.strokeText(label,x,y-33);
+      ctx.fillText(label,x,y-33);
+    }
+    ctx.restore();
   }
 
   drawReloadIndicator(ctx) {
@@ -1615,32 +1632,9 @@ CS.MainScene = class extends Phaser.Scene {
     }
     ctx.globalCompositeOperation = 'source-over';
 
-    // Draw identifiers above the fog, only for actors that passed line of sight.
-    ctx.save();
-    ctx.textAlign = 'center';
-    ctx.font = 'bold 12px monospace';
-    ctx.strokeStyle = '#0b151e';
-    ctx.lineWidth = 3;
     for (const actor of [p,...this.bots]) {
-      if (!actor.alive || !actor.sprite.visible) continue;
-      const x = Math.round(actor.x), y = Math.round(actor.y);
-      const color = actor === p ? '#8fffbc' : actor.elite ? '#ffd970' :
-        actor.team === 'red' ? '#ff7770' : '#84c9ff';
-      ctx.fillStyle = '#101822';
-      ctx.fillRect(x-18,y-28,36,6);
-      ctx.fillStyle = color;
-      ctx.fillRect(x-17,y-27,Math.round(34*actor.hp/actor.maxHp),4);
-      if (actor === p) {
-        ctx.beginPath();
-        ctx.moveTo(x-6,y-45); ctx.lineTo(x+6,y-45); ctx.lineTo(x,y-38);
-        ctx.closePath(); ctx.stroke(); ctx.fill();
-      } else {
-        const label = actor.name === 'YOU' ? 'HOST' : (actor.elite ? '★ ' : '') + actor.name;
-        ctx.strokeText(label,x,y-33);
-        ctx.fillText(label,x,y-33);
-      }
+      if (actor.alive && actor.sprite.visible) this.drawIdentifier(ctx,actor,Math.round(actor.x),Math.round(actor.y));
     }
-    ctx.restore();
     this.drawReloadIndicator(ctx);
 
     // Grenades in flight and on the ground
