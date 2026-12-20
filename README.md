@@ -2,15 +2,17 @@
 
 [Play in your browser](https://sopetine.github.io/breakwater/)
 
-A top-down team shooter set on the waterfront. Play solo with bots or bring a second player onto the blue team. First team to ten kills wins.
+A top-down team shooter with two arenas. Play solo with bots or bring a second player onto the blue team. First team to ten kills wins.
 
 ![Breakwater harbor](assets/harbor.webp)
 
 ## Playing
 
-Choose Cargo Quay for longer lanes or Depot for close encounters. Match settings control team sizes, map scale and nighttime darkness. Press **T** during play to change lighting. Darkness reduces bot detection range as well as your own peripheral vision. Allies share sight lines.
+Start in the sandstone courtyard of Depot or choose Cargo Quay for longer lanes. Match settings control team sizes, map scale and nighttime darkness. Press **T** during play to change lighting. Darkness reduces bot detection range as well as your own peripheral vision. Allies share sight lines.
 
-The luminous cloud shows the distribution of possible shot endpoints. Movement and sustained fire widen it. Amber means cover interrupts the shot, with a separate glow where the shot would meet cover. The cloud flashes red after a hit.
+Bright ground is directly visible. Muted areas are visible only to teammates. Dark ground is outside the team’s view. Cover casts sharp sight shadows, and lamps illuminate only visible ground.
+
+The four crosshair arms spread independently along the horizontal and vertical axes as distance, movement and recoil change the shot distribution. The center marks the intended endpoint within weapon range. Amber indicates an obstructed shot and a small square marks the first obstruction. A hit briefly turns the crosshair red.
 
 | Action | Desktop | Touch |
 | --- | --- | --- |

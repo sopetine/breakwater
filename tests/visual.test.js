@@ -7,7 +7,7 @@ const vm = require('node:vm');
 const root = path.resolve(__dirname, '..');
 global.window = global;
 global.Phaser = { Scene: class { constructor() {} } };
-for (const file of ['js/world.js', 'js/scene.js']) {
+for (const file of ['js/world.js', 'js/scene.js', 'js/visibility.js', 'js/port.js']) {
   vm.runInThisContext(fs.readFileSync(path.join(root, file), 'utf8'));
 }
 
@@ -29,12 +29,13 @@ test('day/night setting applies explicit lighting and vision parameters', () => 
     CS.Settings.darkness = 0.8;
     CS.Settings.timeOfDay = 'night';
     scene.applyDayParams();
-    assert.equal(scene.darkAlpha, 0.8);
+    const nightShade = scene.darkAlpha;
+    assert.ok(nightShade > .9);
     assert.equal(vis.coneRange, 900);
 
     CS.Settings.timeOfDay = 'day';
     scene.applyDayParams();
-    assert.ok(scene.darkAlpha <= 0.3, 'daytime must be substantially brighter');
+    assert.ok(scene.darkAlpha >= .60 && scene.darkAlpha < nightShade - .2, 'daytime fog should contrast with visible ground');
     assert.ok(vis.coneRange > 900, 'daytime should improve visibility');
   } finally {
     Object.assign(CS.Settings, previous);
@@ -63,4 +64,28 @@ test('multiplayer snapshots carry the day/night mode', () => {
   } finally {
     CS.Settings.timeOfDay = previous;
   }
+});
+
+test('crosshair stays upright and projects the shot spread onto both axes', () => {
+  const aim = {dispA:30, dispP:51, baseAngle:0};
+  assert.deepEqual(CS.Port.gaps(aim,1), {x:10,y:17});
+  aim.baseAngle = Math.PI/2;
+  assert.deepEqual(CS.Port.gaps(aim,1), {x:17,y:10});
+  assert.deepEqual(CS.Port.gaps(aim,.2), {x:20,y:20});
+});
+
+test('the first lane is open and a crate blocks both direct and flash vision', () => {
+  CS.setMap('depot');
+  const {x,y} = CS.PLAYER_SPAWN;
+  const scene = new CS.MainScene();
+  scene.vis = new CS.Visibility();
+  scene.vis.compute(x,y,0);
+  scene.allyPolys = [];
+  assert.ok(scene.pointVisible(650,700));
+  scene.vis.compute(x,y,Math.PI/2);
+  scene.flashPoly = scene.vis.computeCircle(x,y,460);
+  assert.ok(!scene.pointVisible(320,860));
+  const ally = new CS.Visibility();
+  scene.allyPolys.push(ally.compute(190,860,0));
+  assert.ok(scene.pointVisible(320,860));
 });

@@ -40,15 +40,9 @@ CS.makeActor = function (scene, opts) {
   sprite.body.setOffset(off, off);
   sprite.body.setCollideWorldBounds(true);
   const shadow = scene.add.image(opts.x, opts.y, 'shadow').setDepth(25);
-  const nameText = opts.name
-    ? scene.add.text(opts.x, opts.y - 30, opts.name, {
-        font: 'bold 12px monospace', stroke: '#111b25', strokeThickness: 3,
-        color: opts.team === 'red' ? '#ff8080' : '#80bfff',
-      }).setOrigin(0.5).setDepth(40)
-    : null;
   return {
     id: nextId++,
-    scene, sprite, shadow, nameText,
+    scene, sprite, shadow,
     x: opts.x, y: opts.y, r: 13,
     team: opts.team, name: opts.name || 'YOU',
     human: !!opts.human,

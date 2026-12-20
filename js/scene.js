@@ -46,7 +46,6 @@ CS.MainScene = class extends Phaser.Scene {
     }
 
     // ---- dynamic layer objects ----
-    this.hpGfx = this.add.graphics().setDepth(41);
     this.vfxGfx = this.add.graphics().setDepth(50);
     this.decals = [];
     this.bloodDecals = [];
@@ -55,10 +54,6 @@ CS.MainScene = class extends Phaser.Scene {
     this.overlay = document.getElementById('fx-overlay');
     this.octx = this.overlay.getContext('2d');
     this.overlay.width = CS.VIEW_W; this.overlay.height = CS.VIEW_H;
-    this.lightCanvas = document.createElement('canvas');
-    this.lightCanvas.width = Math.ceil(CS.VIEW_W / 2);
-    this.lightCanvas.height = Math.ceil(CS.VIEW_H / 2);
-    this.lightCtx = this.lightCanvas.getContext('2d');
     this.vis = new CS.Visibility();
     this.visInstances = [this.vis];
     this.allyPolys = [];
@@ -88,7 +83,6 @@ CS.MainScene = class extends Phaser.Scene {
 
     // ---- player ----
     this.player = CS.makeActor(this, { x: CS.PLAYER_SPAWN.x, y: CS.PLAYER_SPAWN.y, team: 'blue', speed: 235, human: true });
-    this.player.nameText = null;
     this.physics.add.collider(this.player.sprite, this.wallBodies);
     this.playerAura = this.add.image(0, 0, 'glow').setDepth(24).setBlendMode(Phaser.BlendModes.ADD);
 
@@ -150,11 +144,7 @@ CS.MainScene = class extends Phaser.Scene {
     this.ui.feed.innerHTML = '';
 
     const usedSpawns = [];
-    const playerAnchor = CS.DEPLOYMENT_ANCHORS[2];
-    const playerSpawn = CS.Net.role === 'guest'
-      ? [CS.PLAYER_SPAWN.x, CS.PLAYER_SPAWN.y]
-      : CS.openPointNear(playerAnchor[0] * CS.WORLD_W, playerAnchor[1] * CS.WORLD_H, 16, usedSpawns)
-        || [CS.PLAYER_SPAWN.x, CS.PLAYER_SPAWN.y];
+    const playerSpawn = [CS.PLAYER_SPAWN.x, CS.PLAYER_SPAWN.y];
     usedSpawns.push(playerSpawn);
     const p = this.player;
     p.sprite.setPosition(playerSpawn[0], playerSpawn[1]);
@@ -172,7 +162,6 @@ CS.MainScene = class extends Phaser.Scene {
     for (const b of this.bots) {
       if (b.collider) b.collider.destroy();
       b.sprite.destroy(); b.shadow.destroy();
-      if (b.nameText) b.nameText.destroy();
       if (b.aura) b.aura.destroy();
     }
     this.bots = [];
@@ -215,7 +204,6 @@ CS.MainScene = class extends Phaser.Scene {
         bot.maxHp = 150; bot.hp = 150;
         bot.accuracy = Math.min(0.95, bot.accuracy + 0.12);
         bot.dmgMult *= 1.25;
-        bot.nameText.setText('★ ' + bot.name).setColor('#ffd970');
         bot.aura = this.add.image(bot.x, bot.y, 'glow').setDepth(24)
           .setBlendMode(Phaser.BlendModes.ADD).setTint(0xffd970).setScale(1.25).setAlpha(0.4);
       }
@@ -568,11 +556,11 @@ CS.MainScene = class extends Phaser.Scene {
   applyDayParams() {
     const day = CS.Settings.timeOfDay === 'day';
     for (const v of this.visInstances) {
-      v.coneHalf = day ? 1.45 : 1.0;
+      v.coneHalf = day ? 1.16 : 0.92;
       v.coneRange = day ? 1250 : 900;
-      v.nearRadius = day ? 180 : 125;
+      v.nearRadius = day ? 144 : 105;
     }
-    this.darkAlpha = day ? Math.min(CS.Settings.darkness, 0.25) : CS.Settings.darkness;
+    this.darkAlpha = day ? 0.68 : 0.76 + 0.21 * CS.Settings.darkness;
   }
 
   setTimeOfDay(value) {
@@ -683,7 +671,6 @@ CS.MainScene = class extends Phaser.Scene {
     bot.collider = this.physics.add.collider(bot.sprite, this.wallBodies);
     bot.remote = true; bot.grenades = 2; bot.invuln = 2;
     this.addHumanAura(bot);
-    if (bot.nameText) bot.nameText.setColor('#d8f3ff');
     bot.dmgMult = 1;
     bot.loadouts = { 1: { ammo: 30, reserve: 120 }, 2: { ammo: 7, reserve: 35 } };
     bot.vis = new CS.Visibility(); bot.vis.rays = 100;
@@ -698,7 +685,6 @@ CS.MainScene = class extends Phaser.Scene {
     const b = this.guestActor;
     b.collider.destroy();
     b.sprite.destroy(); b.shadow.destroy();
-    if (b.nameText) b.nameText.destroy();
     if (b.aura) b.aura.destroy();
     const vi = this.visInstances.indexOf(b.vis);
     if (vi >= 0) this.visInstances.splice(vi, 1);
@@ -850,11 +836,9 @@ CS.MainScene = class extends Phaser.Scene {
         }
         if (d.elite) {
           actor.elite = true; actor.maxHp = 150;
-          if (actor.nameText) actor.nameText.setText('★ ' + actor.name).setColor('#ffd970');
         }
         if (actor.human) {
           this.addHumanAura(actor);
-          if (actor.nameText) actor.nameText.setColor('#d8f3ff');
         }
         this.bots.push(actor);
       }
@@ -865,7 +849,6 @@ CS.MainScene = class extends Phaser.Scene {
       const b = this.bots[i];
       if (!seen.has(b.netId)) {
         b.sprite.destroy(); b.shadow.destroy();
-        if (b.nameText) b.nameText.destroy();
         if (b.aura) b.aura.destroy();
         const vi = this.visInstances.indexOf(b.vis);
         if (vi >= 0) this.visInstances.splice(vi, 1);
@@ -891,7 +874,6 @@ CS.MainScene = class extends Phaser.Scene {
     } else if (!d.alive && a.alive) {
       a.alive = false;
       a.sprite.setVisible(false); a.shadow.setVisible(false);
-      if (a.nameText) a.nameText.setVisible(false);
     }
   }
 
@@ -1227,7 +1209,6 @@ CS.MainScene = class extends Phaser.Scene {
     e.sprite.setVelocity(0, 0);
     if (e.sprite.body) e.sprite.body.enable = false;
     e.sprite.setVisible(false); e.shadow.setVisible(false);
-    if (e.nameText) e.nameText.setVisible(false);
     if (e.aura) e.aura.setVisible(false);
     // blood pool + directional spatter
     this.addDecal('blood' + Math.floor(Math.random() * 3), e.x, e.y, 5, 1.4 + Math.random() * 0.6, 0.9);
@@ -1413,38 +1394,21 @@ CS.MainScene = class extends Phaser.Scene {
     // pass 2: visibility from player polygon, flash, or allied polygons
     for (const bot of this.bots) {
       bot.shadow.setPosition(bot.x+9, bot.y+7).setScale(1.25);
-      if (bot.nameText) bot.nameText.setPosition(bot.x, bot.y - 37);
       if (bot.aura) {
         bot.aura.setPosition(bot.x, bot.y);
         bot.aura.setAlpha(0.32 + 0.12 * Math.sin(this.elapsed * 4 + bot.phase));
       }
-      const inFlash = this.flashPoly && this.vis.containsIn(this.flashPoly, bot.x, bot.y);
-      const seenByAlly = bot.team === 'red' && this.allyPolys.some(poly => this.vis.containsIn(poly, bot.x, bot.y));
-      const visible = bot.alive && (bot.team === 'blue' || this.vis.contains(bot.x, bot.y) || inFlash || seenByAlly);
+      const visible = bot.alive && (bot.team === 'blue' || this.pointVisible(bot.x, bot.y));
       bot.sprite.setVisible(visible);
       bot.shadow.setVisible(visible);
-      if (bot.nameText) bot.nameText.setVisible(visible);
       if (bot.aura) bot.aura.setVisible(visible && bot.alive);
-    }
-
-    // hp bars
-    const g = this.hpGfx;
-    g.clear();
-    const drawBar = (e, color) => {
-      if (!e.alive) return;
-      const w = 34, h = 4, x = e.x - w / 2, y = e.y - e.r - 14;
-      g.fillStyle(0x000000, 0.6); g.fillRect(x, y, w, h);
-      g.fillStyle(color, 1); g.fillRect(x, y, w * Math.max(0, e.hp / e.maxHp), h);
-    };
-    if (p.alive) drawBar(p, 0x4da6ff);
-    for (const bot of this.bots) {
-      if (bot.alive && bot.sprite.visible) drawBar(bot, bot.elite ? 0xffd970 : (bot.team === 'red' ? 0xff4d4d : 0x4da6ff));
     }
 
     // particles + ambient dust motes
     const v = this.vfxGfx;
     v.clear();
     for (const pt of this.particles) {
+      if (!this.pointVisible(pt.x, pt.y)) continue;
       const a = Math.max(0, pt.life / pt.maxLife);
       if (pt.type === 'spark') {
         v.lineStyle(pt.size, pt.color, a);
@@ -1657,10 +1621,37 @@ CS.MainScene = class extends Phaser.Scene {
     }
     ctx.globalCompositeOperation = 'source-over';
 
+    // Draw identifiers above the fog, only for actors that passed line of sight.
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.font = 'bold 12px monospace';
+    ctx.strokeStyle = '#0b151e';
+    ctx.lineWidth = 3;
+    for (const actor of [p,...this.bots]) {
+      if (!actor.alive || !actor.sprite.visible) continue;
+      const x = Math.round(actor.x), y = Math.round(actor.y);
+      const color = actor === p ? '#8fffbc' : actor.elite ? '#ffd970' :
+        actor.team === 'red' ? '#ff7770' : '#84c9ff';
+      ctx.fillStyle = '#101822';
+      ctx.fillRect(x-18,y-28,36,6);
+      ctx.fillStyle = color;
+      ctx.fillRect(x-17,y-27,Math.round(34*actor.hp/actor.maxHp),4);
+      if (actor === p) {
+        ctx.beginPath();
+        ctx.moveTo(x-6,y-45); ctx.lineTo(x+6,y-45); ctx.lineTo(x,y-38);
+        ctx.closePath(); ctx.stroke(); ctx.fill();
+      } else {
+        const label = actor.name === 'YOU' ? 'HOST' : (actor.elite ? '★ ' : '') + actor.name;
+        ctx.strokeText(label,x,y-33);
+        ctx.fillText(label,x,y-33);
+      }
+    }
+    ctx.restore();
     this.drawReloadIndicator(ctx);
 
-    // grenades in flight / landed (always visible)
+    // Grenades in flight and on the ground
     for (const gr of this.grenadeList) {
+      if (!this.pointVisible(gr.x,gr.y)) continue;
       // shadow on ground
       ctx.fillStyle = 'rgba(0,0,0,0.35)';
       ctx.beginPath(); ctx.ellipse(gr.x, gr.y + 3, 5, 2.5, 0, 0, Math.PI * 2); ctx.fill();

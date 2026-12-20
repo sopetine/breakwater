@@ -48,10 +48,12 @@ CS.Visibility = class {
       if (dead) {
         maxDist = near;
       } else {
-        const rel = CS.angleDiff(a, aimAngle);
-        // Cosine response gives continuous peripheral falloff, including behind.
-        const forward = (1 + Math.cos(rel)) * .5;
-        maxDist = near + (range - near) * Math.pow(forward, 2.3 / half);
+        const rel = Math.abs(CS.angleDiff(a, aimAngle));
+        // Rounded shoulders meet a short rear field. Walls always cut the rays first.
+        const t = Math.min(1, Math.max(0, (rel - half * .66) / (half * .68)));
+        const peripheral = near * (.86 + .14 * Math.cos(rel));
+        const front = range * (.84 + .16 * Math.cos(rel));
+        maxDist = front + (peripheral - front) * t * t * (3 - 2 * t);
       }
       const hit = CS.rayWall(ox, oy, a, maxDist);
       if (hit.dist < 4) { hit.x = ox + Math.cos(a) * 4; hit.y = oy + Math.sin(a) * 4; }

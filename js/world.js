@@ -51,10 +51,10 @@ CS.Spawns = [
   [1480, 100], [1480, 900], [800, 60], [800, 940], [1500, 500],
   [120, 120], [120, 880], [700, 500], [1100, 500], [500, 900], [500, 100],
 ];
-CS.PLAYER_SPAWN = { x: 90, y: 560 };
+CS.PLAYER_SPAWN = { x: 320, y: 700 };
 
 /* Match settings (start screen) + bot difficulty presets */
-CS.Settings = { blueBots: 3, redBots: 4, difficulty: 'normal', mode: 'single', map: 'quay', mapSize: 'small', darkness: 0.80, timeOfDay: 'day' };
+CS.Settings = { blueBots: 3, redBots: 4, difficulty: 'normal', mode: 'single', map: 'depot', mapSize: 'small', darkness: 0.80, timeOfDay: 'day' };
 CS.DIFFICULTY = {
   easy:   { aim: 0.45, reaction: 1.8, dmg: 0.7, speed: 0.85, burst: 1.35, detect: 0.8 },
   normal: { aim: 1, reaction: 1, dmg: 1, speed: 1, burst: 1, detect: 1 },
