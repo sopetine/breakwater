@@ -207,7 +207,7 @@ window.addEventListener('DOMContentLoaded', () => {
     document.body.classList.toggle('invited',invited);
     document.getElementById('mp').classList.toggle('hidden',!multi);
     deploy.classList.toggle('hidden',multi && !hosting);
-    deploy.disabled = multi && !CS.Net.peer?.open;
+    deploy.disabled = multi && !CS.Net.ready;
     host.disabled = join.disabled = codeInput.disabled = !!CS.Net.role;
     host.parentElement.classList.toggle('hidden',hosting);
   };
@@ -220,7 +220,7 @@ window.addEventListener('DOMContentLoaded', () => {
     CS.roomControls();
   };
   deploy.onclick = () => {
-    if (mode.value === 'multiplayer' && (CS.Net.role !== 'host' || !CS.Net.peer?.open)) return;
+    if (mode.value === 'multiplayer' && (CS.Net.role !== 'host' || !CS.Net.ready)) return;
     readSettings();
     CS.requestStart();
   };
@@ -237,7 +237,7 @@ window.addEventListener('DOMContentLoaded', () => {
   join.onclick = () => {
     const value = codeInput.value.trim();
     const code = (value.match(/[?&]room=([^&#]+)/)?.[1] || value).toLowerCase();
-    if (!/^bw-[a-z0-9]{6}$/.test(code)) { CS.Net.status('Enter a room code or paste the invite link.'); return; }
+    if (!/^bw-(?:[a-z0-9]{6}|[a-z0-9]{20})$/.test(code)) { CS.Net.status('Enter a room code or paste the invite link.'); return; }
     codeInput.value = code;
     CS.SFX.init();
     CS.Net.join(code);

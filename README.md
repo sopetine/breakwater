@@ -49,7 +49,9 @@ With the sniper equipped, you keep normal vision until you aim. A quick tap has 
 
 Joining before deployment waits for the host. Joining later uses the current map, score and pause state. Each side shares sight only with its own teammates. Both players can pause. The host controls restarts.
 
-Solo play uses local assets. Versus uses PeerJS public signaling and a WebRTC data channel. A room link is intended for a trusted friend. If a connection times out, try Join again. Some networks block peer connections.
+Solo play uses local assets. Versus tries a direct WebRTC connection using PeerJS. If that stalls for 3.5 seconds or WebRTC is unavailable, the guest automatically tries the host’s standby [itty-sockets relay](https://ittysockets.com/docs/limits). The HUD shows **Relay** when this path is active. A relay can add latency and depends on public service availability.
+
+Share the invite only with a trusted friend. The browsers use the room code to encrypt game data for the relay with Web Crypto (AES-GCM). Use HTTPS or localhost. Older six-character invitations support direct connections only. If an older room times out, refresh both clients and create a new room.
 
 ## Local development
 
