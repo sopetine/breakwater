@@ -11,7 +11,7 @@ CS.Port = (() => {
       surface.refresh(); sun.refresh();
     }
     scene.add.image(0, 0, key).setOrigin(0).setDisplaySize(CS.WORLD_W, CS.WORLD_H);
-    scene.sun = scene.add.image(0,0,'sun-'+key).setOrigin(0).setDisplaySize(CS.WORLD_W,CS.WORLD_H).setDepth(2);
+    scene.sun = scene.add.image(0,0,'sun-'+key).setOrigin(0).setDisplaySize(CS.WORLD_W,CS.WORLD_H).setDepth(2).setAlpha(0);
     const enemy = document.createElement('canvas');
     enemy.width = enemy.height = 112;
     scene.enemyLayer = enemy.getContext('2d');
@@ -90,16 +90,14 @@ CS.Port = (() => {
       // Roof vents, shade cloth and water tanks
       const y=17+Math.floor(rand()*Math.min(70,b-49));
       if (rand()<.45 && b>77 && x+70<a) {
-        rect(x+4,y+5,55,29,'#4c342957');
         rect(x,y,55,28, i%2 ? '#b44e30' : '#388583');
         for(let k=4;k<55;k+=10) rect(x+k,y,4,28,'#ffe0a8b3');
         rect(x,y+25,55,3,'#49353392');
       } else if (rand()<.5) {
-        rect(x+4,y+5,26,20,'#4c34298c');
         rect(x,y,26,20,'#eddcbb');
         for(let k=3;k<24;k+=3) rect(x+k,y+3,2,14,'#686456');
       } else {
-        for(const [dx,dy,r,col] of [[6,6,12,'#472f2980'],[0,0,12,'#514437'],[0,0,10,'#b29772'],[-1,-1,8,'#518185'],[-3,-3,3,'#87aeaa']]){
+        for(const [dx,dy,r,col] of [[0,0,12,'#514437'],[0,0,10,'#b29772'],[-1,-1,8,'#518185'],[-3,-3,3,'#87aeaa']]){
           c.fillStyle=col;c.beginPath();c.arc(x+11+dx,y+11+dy,r,0,Math.PI*2);c.fill();
         }
       }
@@ -275,7 +273,11 @@ CS.Port = (() => {
     c.clearRect(0,0,size,size);
     // A weapon poking around a corner must not reveal a name, glow or shadow.
     if (u >= 4 && v >= 4 && u < fog.width-4 && v < fog.height-4) {
-      c.drawImage(actor.shadow.texture.getSourceImage(),r+9-40,r+7-25,80,50);
+      if (s.night > .01) {
+        c.globalAlpha = s.night;
+        c.drawImage(actor.shadow.texture.getSourceImage(),r+9-40,r+7-25,80,50);
+        c.globalAlpha = 1;
+      }
       if (actor.elite) glow(c,r,r,46,'255,217,112',.32+.12*Math.sin(s.elapsed*4+actor.phase));
       s.drawIdentifier(c,actor,r,r);
       c.globalCompositeOperation = 'destination-out';
@@ -301,7 +303,11 @@ CS.Port = (() => {
     const W = CS.VIEW_W, H = CS.VIEW_H;
     s.night += (Number(CS.Settings.timeOfDay === 'night') - s.night) * (1 - Math.exp(-5*dt));
     const n = s.night;
-    s.sun.setAlpha(1-.89*n);
+    // Keep the faint night shadows separate from line-of-sight darkness.
+    const shade = n > .01 ? n : 0;
+    s.sun.setAlpha(.11*shade);
+    p.shadow.setAlpha(shade);
+    for (const bot of s.bots) if (bot.team === 'blue') bot.shadow.setAlpha(shade);
     ctx.setTransform(1,0,0,1,-sx,-sy);
     ctx.clearRect(sx,sy,W,H);
     ctx.save();
