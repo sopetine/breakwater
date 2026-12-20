@@ -17,6 +17,7 @@ CS.Net = {
     const host = this.role === 'host';
     el.textContent = this.room + (host ? ' · Blue · ' + (this.guestConnected ? 'Red joined' : 'Waiting for Red') : ' · Red · Host on Blue');
     if (this.conn?.open && this.conn === this.relay) el.textContent += ' · Relay';
+    if (!host && CS.scene?.rtt) el.textContent += ' · ' + Math.round(CS.scene.rtt) + ' ms';
     el.classList.remove('hidden');
     document.getElementById('pause-copy').classList.toggle('hidden',!host);
   },
@@ -188,6 +189,9 @@ CS.Net = {
     });
     conn.on('data', data => {
       if (this.conn !== conn || data?.kind !== 'snap') return;
+      if (data.fields) {
+        data.actors = data.actors.map(row => Object.fromEntries(data.fields.map((key,i)=>[key,row[i]])));
+      }
       if (CS.scene?.netRole === 'guest' && CS.scene.state !== 'menu' && !CS.pendingStart) {
         CS.scene.applySnapshot(data);
         return;
@@ -214,5 +218,14 @@ CS.Net = {
   },
 
   sendInput(input) { if (this.role === 'guest' && this.conn?.open) this.conn.send(input); },
-  sendSnapshot(snap) { if (this.role === 'host' && this.conn?.open) this.conn.send(snap); },
+  sendSnapshot(snap) {
+    if (this.role !== 'host' || !this.conn?.open) return;
+    // The relay sends JSON. Write actor keys once per frame after the guest
+    // starts timestamping inputs. Keep the initial frame backwards compatible.
+    if (this.conn === this.relay && snap.ack && snap.actors.length > 1) {
+      const fields = Object.keys(snap.actors[0]);
+      const actors = snap.actors.map(a=>fields.map(key=>a[key]));
+      this.conn.send({...snap,fields,actors});
+    } else this.conn.send(snap);
+  },
 };

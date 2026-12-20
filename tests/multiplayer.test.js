@@ -82,3 +82,46 @@ test('a late join receives the current paused match immediately and leaves the h
   assert.equal(net.peer,peer);
   assert.equal(CS.scene.guestActor,null);
 });
+
+test('guest predicts movement against cover and replays only unacknowledged steps', () => {
+  CS.setMap('quay',1);
+  const s = new CS.MainScene();
+  const p=s.player={x:150,y:250,r:13,speed:235,sprite:{setPosition(){}}};
+  s.moves=[];
+  for (let i=1;i<=4;i++) s.predictMovement(235,0,.04,i);
+  assert.ok(Math.abs(p.x-187.6)<.01);
+  s.reconcileMovement({x:169,y:250},3);
+  assert.deepEqual(s.moves.map(m=>m.at),[3,4]);
+  assert.ok(Math.abs(s.correction.x)<1,'an old host position should not rewind current movement');
+  for (let i=5;i<22;i++) s.predictMovement(235,0,.04,i);
+  assert.ok(p.x<=217 && p.x>206 && !CS.collidesWall(p.x,p.y,p.r));
+  s.predictMovement(0,235,.04,22);
+  assert.ok(p.y>259,'the player should slide along the wall');
+});
+
+test('predicted guest projectiles cannot damage the host or award points', () => {
+  CS.setMap('dust',2);
+  const {x,y}=CS.PLAYER_SPAWN;
+  const s=new CS.MainScene();
+  s.netRole='guest';
+  s.player={x,y,r:13,team:'red',alive:true};
+  s.bots=[{x:x+45,y,r:13,team:'blue',alive:true}];
+  s.damageEntity=()=>assert.fail('only the host should apply damage');
+  s.bullets=[{x,y,vx:1500,vy:0,life:1,team:'red',owner:s.player}];
+  s.updateBullets(.05);
+  assert.equal(s.bullets.length,0);
+});
+
+test('old acknowledgements cannot undo a guest weapon change, but the host still controls HP and ammo', () => {
+  const s=new CS.MainScene();
+  const p=s.player={netId:4,netTarget:{},alive:true,weaponSlot:2,ammo:5,hp:100};
+  s.state='playing';
+  s.weaponAt=150;
+  s.lastAck=100;
+  const state={id:4,alive:true,weaponSlot:1,ammo:30,hp:66,fireCd:0,reloadT:0};
+  s.applyNetActor(p,state,100);
+  assert.deepEqual([p.weaponSlot,p.ammo,p.hp],[2,5,66]);
+  s.lastAck=160;
+  s.applyNetActor(p,{...state,weaponSlot:2,ammo:4},160);
+  assert.equal(p.ammo,4);
+});

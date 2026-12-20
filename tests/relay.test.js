@@ -88,3 +88,28 @@ test('relay handshake, ordered inputs, single guest and disconnect', async t => 
   assert.deepEqual(events,['host','guest','scope','release','left']);
   assert.equal(host.open,false);
 });
+
+test('compact relay frames restore every actor field and leave direct frames unchanged', () => {
+  const conn = new EventEmitter();
+  conn.open = true;
+  let received;
+  CS.scene = {netRole:'guest',state:'playing',applySnapshot(data){received=data;}};
+  const guest = Object.assign(Object.create(CS.Net),{role:'guest'});
+  guest.watchHost(conn);
+  const host = Object.assign(Object.create(CS.Net),{role:'host',conn,relay:conn});
+  const actors = Array.from({length:10},(_,id)=>({id,team:id%2?'blue':'red',name:'BOT',alive:true,
+    hp:100,x:id*123,y:367,angle:1.2,weaponSlot:1,ammo:16,reloading:false}));
+  const frame = {kind:'snap',ack:1,actors};
+  const original = JSON.stringify(frame);
+  conn.send = data=>{
+    const wire = JSON.stringify(data);
+    assert.ok(wire.length < original.length*.65);
+    conn.emit('data',JSON.parse(wire));
+  };
+  host.sendSnapshot(frame);
+  assert.deepEqual(received.actors,actors);
+  assert.equal(JSON.stringify(frame),original);
+  host.relay = null;
+  conn.send = data=>assert.equal(data,frame);
+  host.sendSnapshot(frame);
+});

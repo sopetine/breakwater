@@ -99,6 +99,11 @@ CS.MainScene = class extends Phaser.Scene {
     this.damageIndicators = [];
     this.netRole = CS.Net.role || null; this.guestActor = null; this.remoteInput = null;
     this.snapT = 0; this.inputT = 0;
+    this.moves = [];
+    this.correction = null;
+    this.lastAck = 0;
+    this.weaponAt = 0;
+    this.rtt = 0;
     this.targeting = false;
     this.scoreBlue = 0; this.scoreRed = 0;
     this.trauma = 0;
@@ -277,11 +282,14 @@ CS.MainScene = class extends Phaser.Scene {
     a.loadouts[a.weaponSlot] = { ammo: a.ammo, reserve: a.reserve };
   }
   switchWeapon(slot, a = this.player) {
-    if (this.netRole === 'guest') { CS.Net.sendInput({kind:'slot',slot}); return; }
     if (this.state !== 'playing') return;
     const p = a;
     if (!p.alive || !CS.Weapons[slot] || slot === p.weaponSlot) return;
     this.endScope(p);
+    if (this.netRole === 'guest') {
+      CS.Net.sendInput({kind:'slot',slot});
+      this.weaponAt = performance.now();
+    }
     p.bloom = 0;
     this.stashLoadout(p);
     p.weaponSlot = slot;
@@ -293,13 +301,21 @@ CS.MainScene = class extends Phaser.Scene {
     this.updateHUD();
   }
   tryReload(a = this.player) {
-    if (this.netRole === 'guest') { CS.Net.sendInput({kind:'reload'}); return; }
     if (this.state !== 'playing') return;
     const p = a, w = CS.Weapons[p.weaponSlot];
     if (!p.alive || p.reloading || p.ammo >= w.mag || p.reserve <= 0) return;
     this.endScope(p);
+    if (this.netRole === 'guest') {
+      CS.Net.sendInput({kind:'reload'});
+      this.weaponAt = performance.now();
+    }
     p.reloading = true; p.reloadT = w.reloadTime;
     CS.SFX.reload();
+  }
+
+  finishReload(a) {
+    const take = Math.min(CS.Weapons[a.weaponSlot].mag-a.ammo,a.reserve);
+    a.ammo += take; a.reserve -= take; a.reloading = false;
   }
 
   beginScope(a = this.player) {
@@ -318,14 +334,13 @@ CS.MainScene = class extends Phaser.Scene {
     if (!a?.scoping) return;
     fire = fire && a.weaponSlot === 3 && a.alive && this.state === 'playing';
     if (this.netRole === 'guest') CS.Net.sendInput({kind:'release',fire,x:mouse.x,y:mouse.y});
-    else if (fire) this.tryFire(a,this.getAimPoint(a,mouse));
+    if (fire) this.tryFire(a,this.getAimPoint(a,mouse));
     a.scoping = false;
     a.focus = 0;
   }
 
   currentSpread(a = this.player) {
     const p = a, w = CS.Weapons[p.weaponSlot];
-    if (this.netRole === 'guest' && p.netSpread != null) return p.netSpread;
     const spd = Math.hypot(p.sprite.body.velocity.x, p.sprite.body.velocity.y);
     const moveRatio = Math.min(1, spd / p.speed);
     const base = p.scoping ? .001 + (w.spreadBase-.001)*(1-p.focus)**2 : w.spreadBase;
@@ -377,7 +392,7 @@ CS.MainScene = class extends Phaser.Scene {
     p.ammo--; p.fireCd = w.interval;
     p.bloom = Math.min(w.bloomMax, p.bloom + w.bloomPerShot);
     p.kick = .15;
-    this.flashes.push({ x: mx, y: my, angle: aim.baseAngle, t: .11, max: .11, team: p.team, weapon:w.id });
+    this.flashes.push({ x: mx, y: my, angle: aim.baseAngle, t: .11, max: .11, team: p.team, weapon:w.id, local:this.netRole === 'guest', remote:p.remote });
     for (let i = 0; i < 3; i++) {
       this.particles.push({ type: 'smoke', x: mx, y: my, vx: Math.cos(p.angle) * (40 + Math.random() * 60) + (Math.random() - 0.5) * 30, vy: Math.sin(p.angle) * (40 + Math.random() * 60) + (Math.random() - 0.5) * 30, life: 0.4, maxLife: 0.4, size: 3 + Math.random() * 4, friction: 0.9 });
     }
@@ -391,6 +406,7 @@ CS.MainScene = class extends Phaser.Scene {
     });
     CS.SFX.shot(w.sound, 0, 1);
     if (p === this.player) this.addTrauma(w.shake * 0.05);
+    if (this.netRole === 'guest') { this.weaponAt = performance.now(); return; }
     const keys = p === this.player ? CS.Input.keys : this.remoteInput?.keys;
     const stealth = keys?.ShiftLeft || keys?.ShiftRight;
     this.alertBots(p.x, p.y, stealth ? 260 : 650, p.team === 'blue' ? 'red' : 'blue');
@@ -429,7 +445,7 @@ CS.MainScene = class extends Phaser.Scene {
     if (this.netRole === 'guest') {
       const {x,y} = CS.Input.mouse;
       CS.Net.sendInput({kind:'throw', x,y});
-      return;
+      this.throwAt = performance.now();
     }
     this.throwGrenade(p, CS.Input.mouse);
   }
@@ -439,7 +455,7 @@ CS.MainScene = class extends Phaser.Scene {
     const dist = Math.hypot(t.x - p.x, t.y - p.y);
     p.grenades--;
     this.grenadeList.push({
-      ownerId: p.id, sx: p.x, sy: p.y, tx: t.x, ty: t.y, x: p.x, y: p.y, z: 0,
+      ownerId: p.id, local:this.netRole === 'guest', sx: p.x, sy: p.y, tx: t.x, ty: t.y, x: p.x, y: p.y, z: 0,
       t: 0, dur: 0.35 + dist / 1400, fuse: 0.85, state: 'fly',
     });
     CS.SFX.throwWhoosh();
@@ -450,6 +466,7 @@ CS.MainScene = class extends Phaser.Scene {
   updateGrenades(dt) {
     for (let i = this.grenadeList.length - 1; i >= 0; i--) {
       const g = this.grenadeList[i];
+      if (this.netRole === 'guest' && !g.local) continue;
       if (g.state === 'fly') {
         g.t += dt;
         const k = Math.min(1, g.t / g.dur);
@@ -460,7 +477,7 @@ CS.MainScene = class extends Phaser.Scene {
       } else {
         g.fuse -= dt;
         if (g.fuse <= 0) {
-          this.explode(g.tx, g.ty, g.ownerId);
+          if (!g.local) this.explode(g.tx, g.ty, g.ownerId);
           this.grenadeList.splice(i, 1);
         }
       }
@@ -550,7 +567,7 @@ CS.MainScene = class extends Phaser.Scene {
 
     if (this.netRole === 'host' && CS.Net.guestConnected) {
       this.snapT -= dt;
-      if (this.snapT <= 0 || this.state === 'over') { this.snapT = 1 / 30; CS.Net.sendSnapshot(this.makeSnapshot()); }
+      if (this.snapT <= 0 || this.state === 'over') { this.snapT = Math.max(0,this.snapT+1/30); CS.Net.sendSnapshot(this.makeSnapshot()); }
     }
 
     input.mouse.justDown = false;
@@ -581,13 +598,21 @@ CS.MainScene = class extends Phaser.Scene {
     this.setTimeOfDay(CS.Settings.timeOfDay === 'day' ? 'night' : 'day');
   }
 
+  movement(a, keys) {
+    const stealth = keys.ShiftLeft || keys.ShiftRight;
+    const dx = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0);
+    const dy = (keys.KeyS || keys.ArrowDown ? 1 : 0) - (keys.KeyW || keys.ArrowUp ? 1 : 0);
+    const speed = CS.walkSpeed(a,stealth) / (Math.hypot(dx,dy) || 1);
+    return {vx:dx*speed,vy:dy*speed,stealth};
+  }
+
   updatePlayer(dt) {
     const p = this.player, input = CS.Input, w = CS.Weapons[p.weaponSlot];
     p.x = p.sprite.x; p.y = p.sprite.y;
 
     if (!p.alive) {
       p.respawnT -= dt;
-      if (p.respawnT <= 0) this.respawn(p);
+      if (p.respawnT <= 0 && this.netRole !== 'guest') this.respawn(p);
       return;
     }
     p.invuln = Math.max(0, p.invuln - dt);
@@ -597,32 +622,24 @@ CS.MainScene = class extends Phaser.Scene {
     if (p.reloading) {
       p.reloadT -= dt;
       if (p.reloadT <= 0) {
-        const need = w.mag - p.ammo, take = Math.min(need, p.reserve);
-        p.ammo += take; p.reserve -= take;
-        p.reloading = false;
+        this.finishReload(p);
         CS.SFX.click();
       }
     }
 
-    // movement with inertia
-    let ix = 0, iy = 0;
-    if (input.keys['KeyW'] || input.keys['ArrowUp']) iy -= 1;
-    if (input.keys['KeyS'] || input.keys['ArrowDown']) iy += 1;
-    if (input.keys['KeyA'] || input.keys['ArrowLeft']) ix -= 1;
-    if (input.keys['KeyD'] || input.keys['ArrowRight']) ix += 1;
-    const len = Math.hypot(ix, iy);
-    const stealth = input.keys['ShiftLeft'] || input.keys['ShiftRight'];
-    const spd = CS.walkSpeed(p, stealth);
-    let tvx = 0, tvy = 0;
-    if (len > 0) { tvx = ix / len * spd; tvy = iy / len * spd; }
-    const k = 1 - Math.exp(-14 * dt);
-    p.sprite.setVelocity(
-      p.sprite.body.velocity.x + (tvx - p.sprite.body.velocity.x) * k,
-      p.sprite.body.velocity.y + (tvy - p.sprite.body.velocity.y) * k
-    );
+    const {vx,vy,stealth} = this.movement(p,input.keys);
+    if (this.netRole === 'guest') {
+      // Match the host's remote actor, whose velocity changes immediately.
+      p.sprite.setVelocity(vx,vy);
+      this.predictMovement(vx,vy,dt,performance.now());
+    } else {
+      const k = 1 - Math.exp(-14 * dt);
+      const v = p.sprite.body.velocity;
+      p.sprite.setVelocity(v.x + (vx-v.x)*k, v.y + (vy-v.y)*k);
+    }
 
     // footsteps + dust
-    const moving = len > 0 && Math.hypot(p.sprite.body.velocity.x, p.sprite.body.velocity.y) > 40;
+    const moving = (vx || vy) && Math.hypot(p.sprite.body.velocity.x, p.sprite.body.velocity.y) > 40;
     if (moving && this.elapsed - p.lastStep > (stealth ? 0.45 : 0.28)) {
       p.lastStep = this.elapsed;
       CS.SFX.footstep(stealth);
@@ -722,23 +739,15 @@ CS.MainScene = class extends Phaser.Scene {
     if (a.reloading) {
       a.reloadT -= dt;
       if (a.reloadT <= 0) {
-        const w = CS.Weapons[a.weaponSlot];
-        const need = w.mag - a.ammo, take = Math.min(need, a.reserve);
-        a.ammo += take; a.reserve -= take;
-        a.reloading = false;
+        this.finishReload(a);
       }
     }
     this.updateFocus(a,dt);
     if (!inp) { a.sprite.setVelocity(0, 0); return; }
     const keys = inp.keys || {};
 
-    const stealth = keys.ShiftLeft || keys.ShiftRight;
-    const spd = CS.walkSpeed(a, stealth);
-    let dx = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0);
-    let dy = (keys.KeyS || keys.ArrowDown ? 1 : 0) - (keys.KeyW || keys.ArrowUp ? 1 : 0);
-    const len = Math.hypot(dx, dy);
-    if (len > 0) { dx /= len; dy /= len; }
-    a.sprite.setVelocity(dx * spd, dy * spd);
+    const {vx,vy} = this.movement(a,keys);
+    a.sprite.setVelocity(vx,vy);
     const m = inp.mouse || { x: a.x + 100, y: a.y };
     CS.turnActor(a, Math.atan2(m.y - a.y, m.x - a.x), dt);
     if (inp.fire && CS.Weapons[a.weaponSlot].auto) this.tryFire(a, this.getAimPoint(a, m));
@@ -751,35 +760,78 @@ CS.MainScene = class extends Phaser.Scene {
       hp: Math.round(a.hp), maxHp: a.maxHp, alive: a.alive, elite: !!a.elite, human: !!a.human,
       weaponSlot: a.weaponSlot, ammo: a.ammo, reserve: a.reserve,
       grenades:a.grenades, reloading:a.reloading, reloadT:a.reloadT, respawnT:a.respawnT,
-      kills:a.kills, deaths:a.deaths, kick:a.kick, fireCd:a.fireCd, botReloadT:a.botReloadT, spread:a.remote ? this.currentSpread(a) : undefined,
+      kills:a.kills, deaths:a.deaths, kick:a.kick, fireCd:a.fireCd, botReloadT:a.botReloadT,
     }));
     return {
       kind: 'snap', state: this.state, map: this.mapId || CS.Settings.map || 'quay', mapMult: this.mapMult || 1,
       timeOfDay: CS.Settings.timeOfDay, darkness: CS.Settings.darkness,
       grenades: this.grenadeList.map(g=>({...g})), blasts: this.blasts.map(b=>({...b})),
       scoreBlue: this.scoreBlue, scoreRed: this.scoreRed,
+      ack:this.remoteInput?.at,
       me: this.guestActor ? this.guestActor.id : null,
       actors,
-      bullets: this.bullets.map(b => ({ x: Math.round(b.x), y: Math.round(b.y), px: Math.round(b.px), py: Math.round(b.py), team: b.team, weapon:b.weapon })),
+      bullets: this.bullets.filter(b => !b.owner?.remote).map(b => ({ x: Math.round(b.x), y: Math.round(b.y), px: Math.round(b.px), py: Math.round(b.py), team: b.team, weapon:b.weapon })),
       impacts: this.impactFlashes,
-      flashes: this.flashes.map(f => ({ x: Math.round(f.x), y: Math.round(f.y), angle: f.angle, t: f.t, max: f.max, team: f.team, weapon:f.weapon })),
+      flashes: this.flashes.filter(f => !f.remote).map(f => ({ x: Math.round(f.x), y: Math.round(f.y), angle: f.angle, t: f.t, max: f.max, team: f.team, weapon:f.weapon })),
     };
   }
 
-  // ---- guest: remote render mode (no local simulation) ----
-  updateGuest(dt) {
-    const input = CS.Input;
-    this.updateFocus(this.player,dt);
-    if (input.mouse.justDown) CS.Net.sendInput({kind:'tap',x:input.mouse.x,y:input.mouse.y});
-    this.inputT -= dt;
-    if (this.inputT <= 0 && CS.Net.conn && CS.Net.conn.open) {
-      this.inputT = 1 / 30;
-      const keys = {};
-      for (const k of ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ShiftLeft', 'ShiftRight', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']) if (input.keys[k]) keys[k] = true;
-      CS.Net.sendInput({ kind: 'in', keys, mouse: { x: input.mouse.x, y: input.mouse.y }, fire: input.mouse.down });
+  // Guest physics is disabled. Keep both prediction and replay on the
+  // walkable side of cover, allowing a free axis to slide along a wall.
+  moveGuest(pos,dx,dy) {
+    const r = this.player.r;
+    if (!CS.collidesWall(pos.x+dx,pos.y,r)) pos.x += dx;
+    if (!CS.collidesWall(pos.x,pos.y+dy,r)) pos.y += dy;
+  }
+
+  predictMovement(vx,vy,dt,at) {
+    const p = this.player, c = this.correction;
+    if (c) {
+      const k = 1 - Math.exp(-16*dt);
+      this.moveGuest(p,c.x*k,c.y*k);
+      c.x *= 1-k; c.y *= 1-k;
     }
-    input.mouse.justDown = false;
+    const dx = vx*dt, dy = vy*dt;
+    this.moves.push({at,dx,dy});
+    if (this.moves.length > 240) this.moves.shift();
+    this.moveGuest(p,dx,dy);
+    p.sprite.setPosition(p.x,p.y);
+  }
+
+  reconcileMovement(state,ack) {
+    const p = this.player, target = {x:state.x,y:state.y};
+    this.moves = this.moves.filter(m=>m.at>=ack);
+    for (const m of this.moves) this.moveGuest(target,m.dx,m.dy);
+    const x = target.x-p.x, y = target.y-p.y;
+    if (Math.hypot(x,y)>48 || CS.collidesWall(p.x,p.y,p.r)) {
+      p.x=target.x; p.y=target.y;
+      p.sprite.setPosition(p.x,p.y);
+      this.correction = null;
+    } else this.correction = {x,y};
+  }
+
+  updateGuest(dt) {
+    const {keys,mouse} = CS.Input;
+    const at = performance.now();
+    if (mouse.justDown) CS.Net.sendInput({kind:'tap',x:mouse.x,y:mouse.y});
+    this.updatePlayer(dt);
+    const held = {};
+    for (const k of ['KeyW','KeyA','KeyS','KeyD','ShiftLeft','ShiftRight','ArrowUp','ArrowDown','ArrowLeft','ArrowRight']) {
+      if (keys[k]) held[k] = true;
+    }
+    const controls = Object.keys(held).join() + mouse.down;
+    this.inputT -= dt;
+    const controlsChanged = controls !== this.lastControls;
+    if (this.inputT <= 0 || controlsChanged) {
+      this.lastControls = controls;
+      this.inputT = controlsChanged ? 1/30 : Math.max(0,this.inputT+1/30);
+      CS.Net.sendInput({kind:'in',at,keys:held,mouse:{x:mouse.x,y:mouse.y},fire:mouse.down});
+    }
+    mouse.justDown = false;
     this.applyNetTargets(dt);
+    this.updateGrenades(dt);
+    this.updateBullets(dt);
+    this.updateParticles(dt);
     this.updateMotes(dt);
     this.updateVisuals(dt);
     this.drawOverlay(dt);
@@ -805,12 +857,21 @@ CS.MainScene = class extends Phaser.Scene {
     }
     document.getElementById('pause-screen').classList.toggle('hidden',s.state !== 'paused');
     if (s.state === 'playing') document.getElementById('end-screen').classList.add('hidden');
-    this.grenadeList = s.grenades;
+    this.grenadeList = this.grenadeList.filter(g=>g.local).concat(s.grenades.filter(g=>g.ownerId !== s.me));
     this.blasts = s.blasts;
+    const ack = s.ack || 0;
+    if (ack > this.lastAck) {
+      const sample = Math.max(0,performance.now()-ack);
+      this.rtt = this.rtt ? .85*this.rtt + .15*sample : sample;
+      if (!this.pingAt || performance.now()-this.pingAt > 1000) {
+        this.pingAt = performance.now();
+        CS.Net.showRoom();
+      }
+    }
     const seen = new Set();
     for (const d of s.actors) {
       seen.add(d.id);
-      if (d.id === s.me) { this.applyNetActor(this.player, d); continue; }
+      if (d.id === s.me) { this.applyNetActor(this.player,d,ack); continue; }
       let actor = this.bots.find(b => b.netId === d.id);
       if (!actor) {
         actor = CS.makeActor(this, { x: d.x, y: d.y, team: d.team, name: d.name, speed: 150, human: !!d.human });
@@ -837,30 +898,49 @@ CS.MainScene = class extends Phaser.Scene {
       }
     }
     if (s.state === 'over' && previousState !== 'over') this.endGame(this.scoreRed > this.scoreBlue);
-    this.bullets = s.bullets.map(b => ({ ...b }));
+    this.lastAck = ack;
+    this.bullets = this.bullets.filter(b=>b.owner === this.player).concat(s.bullets);
     this.impactFlashes = s.impacts || [];
-    this.flashes = s.flashes.map(f => ({ ...f }));
+    this.flashes = this.flashes.filter(f=>f.local).concat(s.flashes);
   }
 
-  applyNetActor(a, d) {
-    if (!d.alive || d.reloading || d.weaponSlot !== 3) { a.scoping=false; a.focus=0; }
-    a.kick = d.kick; a.fireCd = d.fireCd; a.botReloadT = d.botReloadT;
+  applyNetActor(a, d, ack=0) {
+    const local = a === this.player;
+    const reset = !a.netTarget || (d.alive && !a.alive) || a.netId !== d.id;
     // Never pan from the opposing spawn or across cover on respawn.
-    if (!a.netTarget || (d.alive && !a.alive) || a.netId !== d.id) {
+    if (reset || (local && (!d.alive || this.state !== 'playing'))) {
       a.netId = d.id;
       a.x = d.x; a.y = d.y; a.angle = d.angle;
       a.sprite.setPosition(d.x,d.y).setRotation(d.angle);
-      if (a === this.player) this.updateCamera(0,true);
-    }
+      if (local) {
+        this.moves = [];
+        this.correction = null;
+        this.weaponAt = this.throwAt = 0;
+        if (reset) {
+          this.bullets = []; this.flashes = [];
+          this.grenadeList = this.grenadeList.filter(g=>!g.local);
+          a.loadouts = CS.freshLoadouts();
+        }
+        a.scoping = false; a.focus = 0; a.bloom = 0;
+        this.updateCamera(0,true);
+      }
+    } else if (local && ack > this.lastAck) this.reconcileMovement(d,ack);
     a.netTarget = { x: d.x, y: d.y, angle: d.angle };
     a.hp = d.hp; a.maxHp = d.maxHp;
-    if (a === this.player && a.weaponSlot === d.weaponSlot && d.ammo < a.ammo) {
-      CS.SFX.shot(CS.Weapons[d.weaponSlot].sound);
+    if (!local || !this.throwAt || ack > this.throwAt) a.grenades=d.grenades;
+    a.respawnT=d.respawnT;
+    a.kills=d.kills; a.deaths=d.deaths;
+    // A snapshot sent before a local trigger or swap must not undo it.
+    if (!local || !this.weaponAt || ack > this.weaponAt) {
+      const age = local && ack ? Math.max(0,(performance.now()-ack)/1000) : 0;
+      if (!local) { a.kick=d.kick; a.botReloadT=d.botReloadT; }
+      a.fireCd = Math.max(0,d.fireCd-age);
+      if (!d.alive || d.reloading || d.weaponSlot !== 3) { a.scoping=false; a.focus=0; }
+      if (a.weaponSlot !== d.weaponSlot) a.sprite.setTexture('soldier_' + a.team + '_' + CS.Weapons[d.weaponSlot].id);
+      a.weaponSlot=d.weaponSlot; a.ammo=d.ammo; a.reserve=d.reserve;
+      a.reloading=d.reloading; a.reloadT=d.reloadT-age;
+      if (local && a.reloading && a.reloadT <= 0) this.finishReload(a);
     }
-    if (a.weaponSlot !== d.weaponSlot) a.sprite.setTexture('soldier_' + a.team + '_' + CS.Weapons[d.weaponSlot].id);
-    a.grenades=d.grenades; a.netSpread=d.spread; a.respawnT=d.respawnT;
-    a.kills=d.kills; a.deaths=d.deaths; a.reloading=d.reloading; a.reloadT=d.reloadT;
-    a.weaponSlot = d.weaponSlot; a.ammo = d.ammo; a.reserve = d.reserve;
     if (d.alive && !a.alive) {
       a.alive = true;
       const visible = a.team === this.player.team;
@@ -873,7 +953,7 @@ CS.MainScene = class extends Phaser.Scene {
   }
 
   applyNetTargets(dt) {
-    const k = 1 - Math.exp(-18 * dt);
+    const k = 1 - Math.exp(-30 * dt);
     const lerpActor = a => {
       if (!a.netTarget) return;
       a.sprite.x += (a.netTarget.x - a.sprite.x) * k;
@@ -882,7 +962,6 @@ CS.MainScene = class extends Phaser.Scene {
       a.angle = a.sprite.rotation;
       a.x = a.sprite.x; a.y = a.sprite.y;
     };
-    lerpActor(this.player);
     for (const b of this.bots) lerpActor(b);
   }
 
@@ -1130,6 +1209,7 @@ CS.MainScene = class extends Phaser.Scene {
     const actors = [this.player,...this.bots];
     for (let i = this.bullets.length - 1; i >= 0; i--) {
       const b = this.bullets[i];
+      if (this.netRole === 'guest' && b.owner !== this.player) continue;
       b.px = b.x; b.py = b.y;
       const travel = b.maxDist == null ? dt : Math.min(dt, (b.maxDist - b.traveled) / Math.hypot(b.vx,b.vy));
       b.x += b.vx * travel; b.y += b.vy * travel; b.life -= dt;
@@ -1147,6 +1227,8 @@ CS.MainScene = class extends Phaser.Scene {
       }
 
       if (bestT <= 1) {
+        // Guest tracers are cosmetic. Only a host snapshot confirms an impact.
+        if (this.netRole === 'guest') { this.bullets.splice(i,1); continue; }
         const hx = b.px + (b.x - b.px) * bestT, hy = b.py + (b.y - b.py) * bestT;
         if (hitEntity) {
           const hitAngle = hitEntity === this.player ? Math.atan2(-b.vy, -b.vx) : null;

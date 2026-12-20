@@ -51,6 +51,8 @@ Joining before deployment waits for the host. Joining later uses the current map
 
 Solo play uses local assets. Versus tries a direct WebRTC connection using PeerJS. If that stalls for 3.5 seconds or WebRTC is unavailable, the guest automatically tries the host’s standby [itty-sockets relay](https://ittysockets.com/docs/limits). The HUD shows **Relay** when this path is active. A relay can add latency and depends on public service availability.
 
+The guest HUD shows the time in milliseconds from sending a control update to receiving the host’s reply. Movement, aim, weapon switches and firing effects run locally. The host confirms positions, hits, damage and scores. A high reading can still delay other players and hit confirmation.
+
 Share the invite only with a trusted friend. The browsers use the room code to encrypt game data for the relay with Web Crypto (AES-GCM). Use HTTPS or localhost. Older six-character invitations support direct connections only. If an older room times out, refresh both clients and create a new room.
 
 ## Local development
