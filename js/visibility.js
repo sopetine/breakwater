@@ -4,9 +4,8 @@ window.CS = window.CS || {};
 
 CS.Visibility = class {
   constructor() {
-    this.coneHalf = 1.0;
-    this.coneRange = 900;
-    this.nearRadius = 125;
+    this.coneRange = 1450;
+    this.nearRadius = 355;
     this.rays = 240;
     this.polygon = [];         // [{x,y}] around full circle, angular order
     this.origin = { x: 0, y: 0 };
@@ -32,34 +31,38 @@ CS.Visibility = class {
     return angles;
   }
 
-  compute(ox, oy, aimAngle, dead = false, time = 0) {
+  compute(ox, oy, aimAngle, dead = false) {
+    const front = dead ? 90 : this.coneRange;
+    const back = dead ? 90 : this.nearRadius;
+    const offset = (front - back) / 2;
     this.origin.x = ox; this.origin.y = oy;
-    this.polygon = this.computePoints(ox, oy, aimAngle, dead, time);
+    this.centerX = ox + Math.cos(aimAngle) * offset;
+    this.centerY = oy + Math.sin(aimAngle) * offset;
+    this.radius = (front + back) / 2;
+    this.polygon = [];
+    for (const a of this.rayAngles(ox, oy, this.rays, true, front)) {
+      // Intersect this ray with the forward-offset circle, stopping at the first wall.
+      const axial = offset * Math.cos(a - aimAngle);
+      const reach = axial + Math.sqrt(axial * axial + front * back);
+      const {x, y} = CS.rayWall(ox, oy, a, reach);
+      this.polygon.push({x, y});
+    }
     return this.polygon;
   }
 
-  computePoints(ox, oy, aimAngle, dead = false, time = 0, rays = this.rays, corners = true) {
-    const pts = [];
-    const near = dead ? 90 : this.nearRadius;
-    const range = dead ? 90 : this.coneRange;
-    const half = dead ? Math.PI : this.coneHalf;
-    for (const a of this.rayAngles(ox, oy, rays, corners, range)) {
-      let maxDist;
-      if (dead) {
-        maxDist = near;
-      } else {
-        const rel = Math.abs(CS.angleDiff(a, aimAngle));
-        // Rounded shoulders meet a short rear field. Walls always cut the rays first.
-        const t = Math.min(1, Math.max(0, (rel - half * .66) / (half * .68)));
-        const peripheral = near * (.86 + .14 * Math.cos(rel));
-        const front = range * (.84 + .16 * Math.cos(rel));
-        maxDist = front + (peripheral - front) * t * t * (3 - 2 * t);
-      }
-      const hit = CS.rayWall(ox, oy, a, maxDist);
-      if (hit.dist < 4) { hit.x = ox + Math.cos(a) * 4; hit.y = oy + Math.sin(a) * 4; }
-      pts.push({ x: hit.x, y: hit.y });
+  falloff(ctx) {
+    const {x, y} = this.origin;
+    // Moving the inner circle slightly forward keeps the front bright while
+    // giving the longest transition to the area behind the player.
+    const dx = this.centerX - x, dy = this.centerY - y;
+    const rear = this.radius - Math.hypot(dx, dy);
+    const inner = this.radius - rear * .65;
+    const g = ctx.createRadialGradient(x + dx*1.18, y + dy*1.18, inner,
+      this.centerX, this.centerY, this.radius);
+    for (const [t,alpha] of [[0,1],[.15,.96],[.35,.72],[.55,.4],[.8,.10],[1,0]]) {
+      g.addColorStop(t,'rgba(0,0,0,' + alpha + ')');
     }
-    return pts;
+    return g;
   }
 
   /* full-circle raycast polygon: line-of-sight in all directions (muzzle flash) */

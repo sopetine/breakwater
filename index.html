@@ -29,11 +29,11 @@
 </div>
 <main class="overlay" id="start-screen">
  <div class="menu">
-  <header><span class="insignia" aria-hidden="true"></span>Tactical 2D <span class="divider"></span> Sector 07</header>
+  <header><span class="insignia" aria-hidden="true"></span>Tactical 2D <span class="divider"></span> Cargo Quay</header>
   <h1>Breakwater</h1>
   <p class="objective">Team deathmatch <em>/</em> First to 10 kills</p>
   <div class="grid">
-    <label>Map<select id="set-map-choice"><option value="depot">Depot</option><option value="quay">Cargo quay</option></select></label>
+    <label>Map size<select id="set-map"><option value="small">Small</option><option value="medium">Medium</option><option value="large" selected>Large</option></select></label>
     <label>Time of day<select id="set-time"><option value="day">Day</option><option value="night">Night</option></select></label>
     <label>Mode<select id="set-mode"><option value="single">Solo</option><option value="multiplayer">Co-op</option></select></label>
     <label>Difficulty<select id="set-diff"><option value="easy">Easy</option><option value="normal" selected>Normal</option><option value="hard">Hard</option></select></label>
@@ -43,8 +43,7 @@
     <div class="grid">
       <label>Friendly bots<input id="set-blue" type="number" min="0" max="5" value="3"></label>
       <label>Enemy bots<input id="set-red" type="number" min="0" max="7" value="4"></label>
-      <label>Map size<select id="set-map"><option value="small">Small</option><option value="medium">Medium</option><option value="large">Large</option></select></label>
-      <label>Night darkness<input id="set-dark" type="range" min="0" max="1" value="0.8" step=".01"></label>
+      <label style="grid-column:1/-1">Night darkness<input id="set-dark" type="range" min="0" max="1" value="1" step=".01"></label>
     </div>
   </details>
   <div id="mp" class="hidden">

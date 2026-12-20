@@ -7,8 +7,7 @@ CS.Port = (() => {
     if (!scene.textures.exists(key)) {
       const surface = scene.textures.createCanvas(key, W, H);
       const sun = scene.textures.createCanvas('sun-'+key, W, H);
-      if (scene.mapId === 'depot') paintDepot(surface.context, sun.context, map);
-      else paint(surface.context, sun.context, map, scene.textures.get('concrete').getSourceImage());
+      paint(surface.context, sun.context, map, scene.textures.get('concrete').getSourceImage());
       surface.refresh(); sun.refresh();
     }
     scene.add.image(0, 0, key).setOrigin(0).setDisplaySize(CS.WORLD_W, CS.WORLD_H);
@@ -23,96 +22,6 @@ CS.Port = (() => {
       scene.lamps.push({x:lx, y:ly, r, cold:i % 2 === 0, poly:scene.vis.computeCircle(lx,ly,r,80)});
     });
     scene.night = Number(CS.Settings.timeOfDay === 'night');
-  }
-
-  function paintDepot(c, sun, map) {
-    const {width: W, height: H, walls} = map;
-    let seed = 737;
-    const random = () => (seed = seed*16807 % 2147483647)/2147483647;
-    function box(x,y,w,h,color) {
-      c.fillStyle = color;
-      c.fillRect(x,y,w,h);
-    }
-    // The courtyard's sand, paving and worn edges use a small, warm palette.
-    box(0,0,W,H,'#cead78');
-    for (let i=0;i<185;i++) {
-      const x = random()*W, y = random()*H;
-      glow(c,x,y,50+random()*175,i%2 ? '255,232,181' : '111,68,35',.1);
-    }
-    for (const [left,top,width,height] of [[560,340,480,320],[520,200,240,128],[840,700,240,128],[24,398,135,175],[1440,424,136,176]]) {
-      c.save();
-      c.beginPath(); c.rect(left,top,width,height); c.clip();
-      for (let row=0;row*32<height;row++) {
-        for (let x=left-(row%2)*24;x<left+width;x+=48) {
-          const y = top+row*32;
-          box(x,y,48,32,'#968067');
-          box(x+1,y+1,47,31,['#bba890','#b7a58d','#c2af95','#bcaa92'][Math.floor(random()*4)]);
-          box(x+2,y+1,45,1,'#ffe1ac8a');
-        }
-      }
-      c.restore();
-    }
-    for (const site of map.sites) {
-      c.save();
-      c.translate(site.x,site.y);
-      c.rotate(-.12);
-      c.font='bold 74px monospace';
-      c.textAlign='center';
-      c.fillStyle='#a13820cc'; c.fillText(site.label,0,24);
-      c.strokeStyle='#a13820a0'; c.lineWidth=4; c.setLineDash([20,7,52,3]);
-      c.beginPath(); c.ellipse(0,0,55,47,0,0,Math.PI*2); c.stroke();
-      c.restore();
-    }
-    for (let i=0;i<40000;i++) {
-      box(random()*W,random()*H,1+Math.floor(random()*4),2,i%2?'#ffedb92d':'#66442b1d');
-    }
-    for (const [i,{x,y,w,h}] of walls.entries()) {
-      const crate = Math.max(w,h) < 100;
-      const d = crate ? 14 : 30;
-      if (i>=4) {
-        for (let j=0;j<60;j++) {
-          const px=x-6+random()*(w+12),py=y-6+random()*(h+12);
-          box(px,py,2+random()*4,2,'#51352654');
-        }
-        c.save(); c.shadowColor='#402814aa'; c.shadowBlur=9;
-        box(x,y,w,h,'#3a281d'); c.restore();
-      }
-      sun.beginPath(); sun.moveTo(x,y); sun.lineTo(x+w,y); sun.lineTo(x+w+d,y+d*.7);
-      sun.lineTo(x+w+d,y+h+d*.7); sun.lineTo(x+d,y+h+d*.7); sun.lineTo(x,y+h);
-      sun.fillStyle='#382d297a'; sun.fill();
-      box(x,y,w,h,'#39281d');
-      if (crate) {
-        box(x+2,y+2,w-4,h-4,'#996036');
-        for (let j=6;j<w-6;j+=9) {
-          box(x+j,y+5,Math.min(w-5-j,8),h-12,random()>.5?'#b87b43':'#b1753c');
-          box(x+j,y+6,1,h-13,'#ffd69296');
-        }
-        for (const [width,color] of [[7,'#593517'],[4,'#d29a55']]) {
-          c.strokeStyle=color; c.lineWidth=width;
-          c.beginPath(); c.moveTo(x+4,y+4); c.lineTo(x+w-4,y+h-4);
-          c.moveTo(x+w-4,y+4); c.lineTo(x+4,y+h-4); c.stroke();
-        }
-        for (const dx of [2,w-8]) for (const dy of [2,h-8]) {
-          box(x+dx,y+dy,6,6,'#4c4135'); box(x+dx+2,y+dy+2,2,2,'#baa882');
-        }
-      } else {
-        box(x+1,y+1,w-2,h-2,'#644736');
-        box(x+2,y+1,w-5,h-6,'#a07a53');
-        box(x+2,y+1,w-5,2,'#ffe3a7');
-        box(x+2,y+1,2,h-6,'#dcb479');
-        box(x+4,y+4,w-9,h-11,'#70543b');
-        for (let k=0;k<Math.max(w,h)-9;k+=32) {
-          const dx=w>h?k:0,dy=w>h?0:k;
-          const bw=w>h?Math.min(w-9-k,31):w-9, bh=w>h?h-11:Math.min(h-11-k,31);
-          box(x+5+dx,y+4+dy,bw,bh,random()>.5?'#ad875b':'#b89163');
-          box(x+5+dx,y+4+dy,bw,1,'#e3bd85');
-        }
-      }
-      for (let j=0;j<w*h/26;j++) {
-        box(x+random()*(w-4),y+random()*(h-2),2+random()*2,2,j%2?'#ffedc32f':'#38231834');
-      }
-    }
-    for (const w of walls) sun.clearRect(w.x,w.y,w.w,w.h);
   }
 
   function paint(c, sun, map, concrete) {
@@ -216,7 +125,45 @@ CS.Port = (() => {
     ctx.fillRect(x-r,y-r,2*r,2*r);
   }
 
-  // The overlay itself is the visibility mask. No resampling across corners.
+  function drawFog(s, sx, sy) {
+    const fog = s.fog;
+    const shade = '#060e1a';
+    fog.setTransform(1,0,0,1,-sx,-sy);
+    fog.globalCompositeOperation = 'copy';
+    fog.fillStyle = shade;
+    fog.fillRect(sx,sy,CS.VIEW_W,CS.VIEW_H);
+    function reveal(vis) {
+      s.polygonPath(fog,vis.polygon,vis.origin.x,vis.origin.y);
+      fog.fillStyle = vis.falloff(fog);
+      fog.fill();
+    }
+    // Fade within each raycast polygon. Nothing is blurred through a wall.
+    fog.globalCompositeOperation = 'destination-out';
+    for (const a of s.bots) if (a.team === 'blue' && a.alive && a.vis) reveal(a.vis);
+    // Keep even overlapping teammate views dimmer than direct sight.
+    fog.globalCompositeOperation = 'source-over';
+    fog.fillStyle = 'rgba(6,14,26,.47)';
+    fog.fillRect(sx,sy,CS.VIEW_W,CS.VIEW_H);
+    fog.globalCompositeOperation = 'destination-out';
+    reveal(s.vis);
+    if (s.flashPoly) {
+      fog.save();
+      s.polygonPath(fog,s.flashPoly,s.player.x,s.player.y);
+      fog.clip();
+      glow(fog,s.player.x,s.player.y,s.flashRadius,'0,0,0',s.muzzleIllum/s.muzzleIllumMax);
+      fog.restore();
+    }
+    // Make the tops of obstacles readable without revealing ground behind them.
+    fog.fillStyle = 'rgba(0,0,0,.37)';
+    fog.beginPath();
+    for (const w of CS.Walls) fog.rect(w.x,w.y,w.w,w.h);
+    fog.fill();
+    const ctx = s.octx;
+    ctx.globalAlpha = s.darkAlpha;
+    ctx.drawImage(fog.canvas,sx,sy);
+    ctx.globalAlpha = 1;
+  }
+
   function light(s,dt) {
     const ctx = s.octx, p = s.player;
     const sx = Math.round(s.camera.scrollX), sy = Math.round(s.camera.scrollY);
@@ -225,32 +172,8 @@ CS.Port = (() => {
     const n = s.night;
     s.sun.setAlpha(1-.89*n);
     ctx.setTransform(1,0,0,1,-sx,-sy);
-    ctx.globalCompositeOperation = 'copy';
-    ctx.fillStyle = 'rgba(6,14,26,' + s.darkAlpha + ')';
-    ctx.fillRect(sx,sy,W,H);
-    // One union per visibility level so overlapping allies can't imitate direct sight.
-    ctx.globalCompositeOperation = 'destination-out';
-    ctx.beginPath();
-    for (const poly of s.allyPolys) s.appendPolygon(ctx,poly,0,0);
-    ctx.fillStyle = '#000';
-    ctx.globalAlpha = .53;
-    ctx.fill();
-    ctx.globalAlpha = 1;
-    s.polygonPath(ctx,s.vis.polygon,p.x,p.y);
-    if (s.flashPoly) s.appendPolygon(ctx,s.flashPoly,p.x,p.y);
-    ctx.fill();
-    ctx.globalCompositeOperation = 'source-over';
-
-    // Keep occluder tops readable even when both sides are in fog.
-    ctx.globalCompositeOperation = 'destination-out';
-    ctx.fillStyle = 'rgba(0,0,0,.37)';
-    ctx.beginPath();
-    for (const w of CS.Walls) ctx.rect(w.x,w.y,w.w,w.h);
-    ctx.fill();
-    ctx.globalCompositeOperation = 'source-over';
-
+    ctx.clearRect(sx,sy,W,H);
     ctx.save();
-    s.clipVisible(ctx);
     if (n > .01) {
       ctx.fillStyle = 'rgba(7,27,61,' + n * (.15+.31*CS.Settings.darkness) + ')';
       ctx.fillRect(sx,sy,W,H);
@@ -271,23 +194,17 @@ CS.Port = (() => {
         ctx.restore();
       }
     }
-    // A short falloff within the visible field preserves a hard silhouette at cover.
-    ctx.save();
-    s.polygonPath(ctx,s.vis.polygon,p.x,p.y);
-    ctx.clip();
-    const depth = ctx.createRadialGradient(p.x,p.y,105,p.x,p.y,s.vis.coneRange);
-    depth.addColorStop(0,'rgba(14,25,38,0)');
-    depth.addColorStop(1,'rgba(14,25,38,'+(.11+.15*n)+')');
-    ctx.globalCompositeOperation = 'source-over';
-    ctx.fillStyle = depth;
-    ctx.fillRect(sx,sy,W,H);
+    ctx.globalCompositeOperation = 'lighter';
+    glow(ctx,sx+215+Math.sin(s.elapsed*.13)*92,sy+55,850,'255,188,100',.12*(1-n));
     ctx.restore();
+    drawFog(s,sx,sy);
+    ctx.save();
+    s.clipVisible(ctx);
     ctx.globalCompositeOperation = 'destination-out';
     for (const actor of s.bots) {
       if (actor.alive && actor.sprite.visible) glow(ctx,actor.x,actor.y,31,'0,0,0',.69);
     }
     ctx.globalCompositeOperation = 'lighter';
-    glow(ctx,sx+215+Math.sin(s.elapsed*.13)*92,sy+55,850,'255,188,100',.12*(1-n));
     for (const b of s.blasts) {
       ctx.save();
       s.polygonPath(ctx,s.vis.computeCircle(b.x,b.y,230,64),b.x,b.y);

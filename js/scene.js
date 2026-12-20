@@ -18,8 +18,8 @@ CS.MainScene = class extends Phaser.Scene {
 
   create() {
     if (CS.pendingMap || CS.pendingMapMult) {
-      const requestedMap = CS.pendingMap || CS.Settings.map || 'depot';
-      this.mapId = CS.MAPS[requestedMap] ? requestedMap : 'depot';
+      const requestedMap = CS.pendingMap || CS.Settings.map || 'quay';
+      this.mapId = CS.MAPS[requestedMap] ? requestedMap : 'quay';
       this.mapMult = CS.pendingMapMult || 1;
       CS.Settings.map = this.mapId;
       CS.setMap(this.mapId, this.mapMult);
@@ -28,8 +28,8 @@ CS.MainScene = class extends Phaser.Scene {
       CS.game.scale.resize(CS.VIEW_W, CS.VIEW_H);
       window.dispatchEvent(new Event('resize'));
     } else if (this.mapMult == null) {
-      this.mapMult = 1;
-      this.mapId = CS.MAPS[CS.Settings.map] ? CS.Settings.map : 'depot';
+      this.mapMult = CS.MAP_SCALES[CS.Settings.mapSize];
+      this.mapId = CS.MAPS[CS.Settings.map] ? CS.Settings.map : 'quay';
       CS.Settings.map = this.mapId;
       CS.setMap(this.mapId, this.mapMult);
     }
@@ -53,6 +53,9 @@ CS.MainScene = class extends Phaser.Scene {
     // ---- overlay canvas (FOV darkness, tracers, flashes, grenades) ----
     this.overlay = document.getElementById('fx-overlay');
     this.octx = this.overlay.getContext('2d');
+    const fog = document.createElement('canvas');
+    fog.width = CS.VIEW_W; fog.height = CS.VIEW_H;
+    this.fog = fog.getContext('2d');
     this.overlay.width = CS.VIEW_W; this.overlay.height = CS.VIEW_H;
     this.vis = new CS.Visibility();
     this.visInstances = [this.vis];
@@ -231,7 +234,7 @@ CS.MainScene = class extends Phaser.Scene {
     CS.SFX.ambientStart();
     this.netRole = CS.Net.role;
     CS.Input.keys = {}; CS.Input.mouse.down = CS.Input.mouse.justDown = false;
-    const map = CS.MAPS[CS.Settings.map] ? CS.Settings.map : 'depot';
+    const map = CS.MAPS[CS.Settings.map] ? CS.Settings.map : 'quay';
     CS.Settings.map = map;
     const mult = CS.MAP_SCALES[CS.Settings.mapSize] || 1;
     if (map !== this.mapId || mult !== this.mapMult) {
@@ -556,11 +559,10 @@ CS.MainScene = class extends Phaser.Scene {
   applyDayParams() {
     const day = CS.Settings.timeOfDay === 'day';
     for (const v of this.visInstances) {
-      v.coneHalf = day ? 1.16 : 0.92;
-      v.coneRange = day ? 1250 : 900;
-      v.nearRadius = day ? 144 : 105;
+      v.coneRange = day ? 1450 : 1150;
+      v.nearRadius = day ? 355 : 290;
     }
-    this.darkAlpha = day ? 0.68 : 0.76 + 0.21 * CS.Settings.darkness;
+    this.darkAlpha = day ? 0.68 : 0.76 + 0.24 * CS.Settings.darkness;
   }
 
   setTimeOfDay(value) {
@@ -758,7 +760,7 @@ CS.MainScene = class extends Phaser.Scene {
       kills:a.kills, deaths:a.deaths, spread:a.remote ? this.currentSpread(a) : undefined,
     }));
     return {
-      kind: 'snap', state: this.state, map: this.mapId || CS.Settings.map || 'depot', mapMult: this.mapMult || 1,
+      kind: 'snap', state: this.state, map: this.mapId || CS.Settings.map || 'quay', mapMult: this.mapMult || 1,
       timeOfDay: CS.Settings.timeOfDay, darkness: CS.Settings.darkness,
       grenades: this.grenadeList.map(g=>({...g})), blasts: this.blasts.map(b=>({...b})),
       scoreBlue: this.scoreBlue, scoreRed: this.scoreRed,
@@ -798,14 +800,12 @@ CS.MainScene = class extends Phaser.Scene {
       if (timeSelect) timeSelect.value = s.timeOfDay;
     }
     // map and size follow the host
-    const nextMap = CS.MAPS[s.map] ? s.map : 'depot';
+    const nextMap = CS.MAPS[s.map] ? s.map : 'quay';
     const nextMult = Object.values(CS.MAP_SCALES).includes(s.mapMult) ? s.mapMult : 1;
     if (nextMap !== this.mapId || nextMult !== this.mapMult) {
       CS.Settings.map = nextMap;
       CS.Settings.mapSize = Object.keys(CS.MAP_SCALES).find(k => CS.MAP_SCALES[k] === nextMult) || 'small';
-      const mapSelect = document.getElementById('set-map-choice');
       const sizeSelect = document.getElementById('set-map');
-      if (mapSelect) mapSelect.value = nextMap;
       if (sizeSelect) sizeSelect.value = CS.Settings.mapSize;
       CS.pendingMap = nextMap;
       CS.pendingMapMult = nextMult;
@@ -1369,7 +1369,7 @@ CS.MainScene = class extends Phaser.Scene {
   updateVisuals(dt) {
     const p = this.player;
     p.x = p.sprite.x; p.y = p.sprite.y;
-    this.vis.compute(p.x, p.y, p.angle, !p.alive, this.elapsed);
+    this.vis.compute(p.x, p.y, p.angle, !p.alive);
     p.shadow.setPosition(p.x+9, p.y+7).setScale(1.25);
     p.shadow.setVisible(p.alive);
 
@@ -1380,14 +1380,14 @@ CS.MainScene = class extends Phaser.Scene {
     this.playerAura.setScale(1.25 + 0.05 * Math.sin(this.elapsed * 2));
     // bot visibility: own vision polygon, muzzle flash, or allied optics
     const flashF = this.muzzleIllum > 0 ? this.muzzleIllum / this.muzzleIllumMax : 0;
-    const flashR = this.muzzleIllumR * (0.35 + 0.65 * flashF);
-    this.flashPoly = flashF > 0 ? this.vis.computeCircle(p.x, p.y, flashR) : null;
+    this.flashRadius = this.muzzleIllumR * (0.35 + 0.65 * flashF);
+    this.flashPoly = flashF > 0 ? this.vis.computeCircle(p.x, p.y, this.flashRadius) : null;
     // pass 1: sync positions + allied optics polygons
     this.allyPolys = [];
     for (const bot of this.bots) {
       bot.x = bot.sprite.x; bot.y = bot.sprite.y;
       if (bot.team === 'blue' && bot.alive && bot.vis) {
-        bot.vis.compute(bot.x, bot.y, bot.angle, false, this.elapsed);
+        bot.vis.compute(bot.x, bot.y, bot.angle);
         if (bot.vis.polygon.length) this.allyPolys.push(bot.vis.polygon);
       }
     }

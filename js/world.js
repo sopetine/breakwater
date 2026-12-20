@@ -1,60 +1,11 @@
 /* Breakwater // World — map data, collision, raycasting, flow-field navigation */
 window.CS = window.CS || {};
 
-CS.WORLD_W = 1600;
-CS.WORLD_H = 1000;
 CS.VIEW_W = 1600;
 CS.VIEW_H = 1000;
 
-CS.Walls = [
-  // outer border
-  { x: 0, y: 0, w: 1600, h: 24 }, { x: 0, y: 976, w: 1600, h: 24 },
-  { x: 0, y: 0, w: 24, h: 1000 }, { x: 1576, y: 0, w: 24, h: 1000 },
-  // central compound (4 entrances)
-  { x: 560, y: 340, w: 200, h: 32 }, { x: 840, y: 340, w: 200, h: 32 },
-  { x: 560, y: 628, w: 200, h: 32 }, { x: 840, y: 628, w: 200, h: 32 },
-  { x: 560, y: 340, w: 32, h: 150 }, { x: 560, y: 542, w: 32, h: 118 },
-  { x: 1008, y: 340, w: 32, h: 150 }, { x: 1008, y: 542, w: 32, h: 118 },
-  { x: 770, y: 480, w: 60, h: 40 }, // crate inside compound
-  // big crates
-  { x: 300, y: 170, w: 90, h: 90 }, { x: 1210, y: 170, w: 90, h: 90 },
-  { x: 300, y: 740, w: 90, h: 90 }, { x: 1210, y: 740, w: 90, h: 90 },
-  // small crates
-  { x: 520, y: 250, w: 36, h: 36 }, { x: 1000, y: 750, w: 36, h: 36 },
-  { x: 360, y: 636, w: 36, h: 36 }, { x: 1360, y: 316, w: 36, h: 36 },
-  // original cover walls
-  { x: 160, y: 300, w: 32, h: 220 }, { x: 1408, y: 480, w: 32, h: 220 },
-  { x: 680, y: 110, w: 240, h: 32 }, { x: 680, y: 858, w: 240, h: 32 },
-  { x: 440, y: 480, w: 32, h: 120 }, { x: 1128, y: 400, w: 32, h: 120 },
-  // top tunnel (parallel walls, side openings, crate inside)
-  { x: 520, y: 200, w: 240, h: 28 }, { x: 520, y: 300, w: 240, h: 28 },
-  // bottom tunnel
-  { x: 840, y: 700, w: 240, h: 28 }, { x: 840, y: 800, w: 240, h: 28 },
-  // NW corner L
-  { x: 200, y: 60, w: 180, h: 28 }, { x: 200, y: 60, w: 28, h: 140 },
-  // site B nook (bottom-left)
-  { x: 120, y: 640, w: 200, h: 28 }, { x: 120, y: 640, w: 28, h: 120 },
-  // site A nook (top-right)
-  { x: 1240, y: 380, w: 180, h: 28 }, { x: 1240, y: 380, w: 28, h: 100 },
-  // staggered steps near site A
-  { x: 1300, y: 560, w: 28, h: 110 }, { x: 1340, y: 600, w: 28, h: 110 },
-  // left mid L
-  { x: 240, y: 440, w: 120, h: 28 }, { x: 240, y: 440, w: 28, h: 100 },
-];
-
-CS.Sites = [
-  { x: 1350, y: 500, label: 'A' },
-  { x: 250, y: 560, label: 'B' },
-];
-
-CS.Spawns = [
-  [1480, 100], [1480, 900], [800, 60], [800, 940], [1500, 500],
-  [120, 120], [120, 880], [700, 500], [1100, 500], [500, 900], [500, 100],
-];
-CS.PLAYER_SPAWN = { x: 320, y: 700 };
-
 /* Match settings (start screen) + bot difficulty presets */
-CS.Settings = { blueBots: 3, redBots: 4, difficulty: 'normal', mode: 'single', map: 'depot', mapSize: 'small', darkness: 0.80, timeOfDay: 'day' };
+CS.Settings = { blueBots: 3, redBots: 4, difficulty: 'normal', mode: 'single', map: 'quay', mapSize: 'large', darkness: 1, timeOfDay: 'day' };
 CS.DIFFICULTY = {
   easy:   { aim: 0.45, reaction: 1.8, dmg: 0.7, speed: 0.85, burst: 1.35, detect: 0.8 },
   normal: { aim: 1, reaction: 1, dmg: 1, speed: 1, burst: 1, detect: 1 },
@@ -67,20 +18,8 @@ CS.BOT_PROFILES = [
 ];
 CS.DEPLOYMENT_ANCHORS = [[0.2, 0.2], [0.8, 0.2], [0.2, 0.8], [0.8, 0.8]];
 
-/* Map sizes: uniform scale of the selected 1600x1000 layout */
 CS.MAP_SCALES = { small: 1, medium: 1.5, large: 2 };
-CS.WallsBase = CS.Walls.map(w => ({ ...w }));
-CS.SpawnsBase = CS.Spawns.map(s => [...s]);
-CS.SitesBase = CS.Sites.map(s => ({ ...s }));
-CS.PlayerSpawnBase = { ...CS.PLAYER_SPAWN };
 CS.MAPS = {
-  depot: {
-    width: 1600, height: 1000,
-    walls: CS.WallsBase,
-    sites: CS.SitesBase,
-    spawns: CS.SpawnsBase,
-    playerSpawn: CS.PlayerSpawnBase,
-  },
   quay: {
     width: 2240, height: 1520,
     walls: [
@@ -124,7 +63,7 @@ CS.buildWallGrid = function () {
 };
 
 CS.setMap = function (mapId, mult = 1) {
-  const def = CS.MAPS[mapId] || CS.MAPS.depot;
+  const def = CS.MAPS[mapId] || CS.MAPS.quay;
   CS.WORLD_W = (def.width || 1600) * mult;
   CS.WORLD_H = (def.height || 1000) * mult;
   CS.Walls = def.walls.map(w => ({ ...w, x: w.x * mult, y: w.y * mult, w: w.w * mult, h: w.h * mult }));
@@ -136,8 +75,8 @@ CS.setMap = function (mapId, mult = 1) {
   CS.PLAYER_SPAWN = { x: def.playerSpawn.x * mult, y: def.playerSpawn.y * mult };
   CS.buildWallGrid();
 };
-CS.setMapScale = function (mult) { CS.setMap(CS.Settings.map || 'depot', mult); };
-CS.setMap(CS.Settings.map, 1);
+CS.setMapScale = function (mult) { CS.setMap(CS.Settings.map || 'quay', mult); };
+CS.setMap(CS.Settings.map, CS.MAP_SCALES[CS.Settings.mapSize]);
 
 /* circle vs rect */
 CS.circleRect = function (cx, cy, r, rect) {

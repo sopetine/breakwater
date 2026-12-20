@@ -2,15 +2,15 @@
 
 [Play in your browser](https://sopetine.github.io/breakwater/)
 
-A top-down team shooter with two arenas. Play solo with bots or bring a second player onto the blue team. First team to ten kills wins.
+A top-down team shooter set in a container port. Play solo with bots or bring a second player onto the blue team. First team to ten kills wins.
 
 ![Breakwater harbor](assets/harbor.webp)
 
 ## Playing
 
-Start in the sandstone courtyard of Depot or choose Cargo Quay for longer lanes. Match settings control team sizes, map scale and nighttime darkness. Press **T** during play to change lighting. Darkness reduces bot detection range as well as your own peripheral vision. Allies share sight lines.
+Cargo Quay starts at Large size with night darkness set to 100%. Choose the map size on the main menu. Match settings control team sizes and nighttime darkness. Press **T** during play to change lighting. Night reduces bot detection range as well as your own peripheral vision. Allies share sight lines.
 
-Bright ground is directly visible. Muted areas are visible only to teammates. Dark ground is outside the team’s view. Cover casts sharp sight shadows, and lamps illuminate only visible ground.
+Bright ground is directly visible. Muted areas are visible only to teammates. Dark ground is outside the team’s view. In open space, sight fades gradually at the sides and behind you. Walls and containers still block sight at their edges.
 
 The four crosshair arms spread independently along the horizontal and vertical axes as distance, movement and recoil change the shot distribution. The center marks the intended endpoint within weapon range. Amber indicates an obstructed shot and a small square marks the first obstruction. A hit briefly turns the crosshair red.
 
@@ -45,6 +45,6 @@ node --test tests/*.test.js
 
 ## Credits
 
-Adapted from [sopetine/cs2d](https://github.com/sopetine/cs2d/tree/6184f0c0ddcd2f24db79e57ff235d36c96f45bf8). Cargo Quay is a new layout. Depot uses the original project's compact arena. Harbor artwork and concrete texture were generated for this project. The game draws the containers, crates, soldiers, shadows and lighting in code.
+Adapted from [sopetine/cs2d](https://github.com/sopetine/cs2d/tree/6184f0c0ddcd2f24db79e57ff235d36c96f45bf8). Cargo Quay is a new layout. Harbor artwork and concrete texture were generated for this project. The game draws the containers, crates, soldiers, shadows and lighting in code.
 
 Bundled libraries include [Phaser 3.90.0](vendor/phaser.LICENSE) and [PeerJS 1.5.4](vendor/peerjs.LICENSE).

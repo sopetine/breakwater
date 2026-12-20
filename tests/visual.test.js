@@ -22,21 +22,21 @@ test('pixel-art rendering stays sharp when the canvas is scaled', () => {
 
 test('day/night setting applies explicit lighting and vision parameters', () => {
   const scene = new CS.MainScene();
-  const vis = { coneHalf: 1, coneRange: 900, nearRadius: 125 };
+  const vis = new CS.Visibility();
   scene.visInstances = [vis];
   const previous = { ...CS.Settings };
   try {
-    CS.Settings.darkness = 0.8;
+    CS.Settings.darkness = 1;
     CS.Settings.timeOfDay = 'night';
     scene.applyDayParams();
     const nightShade = scene.darkAlpha;
-    assert.ok(nightShade > .9);
-    assert.equal(vis.coneRange, 900);
+    assert.equal(nightShade, 1);
+    assert.equal(vis.coneRange, 1150);
 
     CS.Settings.timeOfDay = 'day';
     scene.applyDayParams();
     assert.ok(scene.darkAlpha >= .60 && scene.darkAlpha < nightShade - .2, 'daytime fog should contrast with visible ground');
-    assert.ok(vis.coneRange > 900, 'daytime should improve visibility');
+    assert.ok(vis.coneRange > 1150, 'daytime should improve visibility');
   } finally {
     Object.assign(CS.Settings, previous);
   }
@@ -74,18 +74,50 @@ test('crosshair stays upright and projects the shot spread onto both axes', () =
   assert.deepEqual(CS.Port.gaps(aim,.2), {x:20,y:20});
 });
 
-test('the first lane is open and a crate blocks both direct and flash vision', () => {
-  CS.setMap('depot');
+test('Cargo Quay starts large with maximum night darkness', () => {
+  assert.deepEqual(Object.keys(CS.MAPS), ['quay']);
+  assert.equal(CS.Settings.map, 'quay');
+  assert.equal(CS.Settings.mapSize, 'large');
+  assert.equal(CS.Settings.darkness, 1);
+  assert.deepEqual([CS.WORLD_W,CS.WORLD_H], [4480,3040]);
+});
+
+test('containers stop both direct sight and flash vision, but allies can see around them', () => {
+  CS.setMap('quay', 2);
   const {x,y} = CS.PLAYER_SPAWN;
   const scene = new CS.MainScene();
   scene.vis = new CS.Visibility();
   scene.vis.compute(x,y,0);
   scene.allyPolys = [];
-  assert.ok(scene.pointVisible(650,700));
-  scene.vis.compute(x,y,Math.PI/2);
-  scene.flashPoly = scene.vis.computeCircle(x,y,460);
-  assert.ok(!scene.pointVisible(320,860));
+  assert.ok(scene.pointVisible(x+180,y));
+  scene.flashPoly = scene.vis.computeCircle(x,y,950);
+  assert.ok(!scene.pointVisible(x+800,y));
   const ally = new CS.Visibility();
-  scene.allyPolys.push(ally.compute(190,860,0));
-  assert.ok(scene.pointVisible(320,860));
+  scene.allyPolys.push(ally.compute(x+800,y-120,Math.PI/2));
+  assert.ok(scene.pointVisible(x+800,y));
+});
+
+test('open side and rear sight expand and the rear fades over a longer distance', () => {
+  CS.setMap('quay', 2);
+  const {x,y} = CS.PLAYER_SPAWN;
+  const vis = new CS.Visibility();
+  vis.compute(x,y,0);
+  assert.ok(vis.contains(x-310,y));
+  assert.ok(vis.contains(x,y-390));
+  assert.ok(!vis.contains(x-400,y));
+  const stops = [];
+  let circles;
+  vis.falloff({
+    createRadialGradient(...args) {
+      circles = args;
+      return {addColorStop(t, color) { stops.push([t,color]); }};
+    }
+  });
+  const [ix,iy,ir,ox,oy,or] = circles;
+  assert.equal(iy,oy);
+  const rearFade = (ix-ir) - (ox-or);
+  const frontFade = (ox+or) - (ix+ir);
+  assert.ok(rearFade > 300 && rearFade > frontFade);
+  assert.equal(stops[0][1], 'rgba(0,0,0,1)');
+  assert.equal(stops.at(-1)[1], 'rgba(0,0,0,0)');
 });

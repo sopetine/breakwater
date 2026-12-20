@@ -133,7 +133,6 @@ window.addEventListener('DOMContentLoaded', () => {
     CS.Settings.redBots = Math.max(0, Math.min(7, parseInt(document.getElementById('set-red').value) || 0));
     CS.Settings.difficulty = document.getElementById('set-diff').value;
     CS.Settings.mode = document.getElementById('set-mode').value;
-    CS.Settings.map = document.getElementById('set-map-choice').value;
     CS.Settings.mapSize = document.getElementById('set-map').value;
     CS.Settings.darkness = parseFloat(document.getElementById('set-dark').value);
     CS.Settings.timeOfDay = document.getElementById('set-time').value;
