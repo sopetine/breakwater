@@ -23,12 +23,12 @@ CS.Sprites = (() => {
     red:  { main: '#d84a4a', dark: '#8f2c2c', light: '#f29a9a', helmet: '#5e2222', gear: '#33201f' },
   };
 
-  function drawSoldier(ctx, team, weapon, step = 0, lateral = false) {
+  function drawSoldier(ctx, team, weapon, step = 0, lateral = false, pose = '') {
     const C = TEAM[team];
     const cy = 32; // facing +x
     for (const side of [-1,1]) {
-      const x = 13 + (lateral ? 0 : step*side*7);
-      const y = cy - 4 + side * (7 + (lateral ? step*5 : 0));
+      const x = 13 + (lateral ? side*3 : step*side*9);
+      const y = cy - 4 + side * (8 + (lateral ? step*6 : 0));
       ctx.fillStyle = '#232c39';
       rr(ctx, x+2, y, 30-x, 8, 3);
       ctx.fillStyle = '#0b1019';
@@ -37,6 +37,11 @@ CS.Sprites = (() => {
       ctx.fillRect(x, y+1, 2, 5);
       ctx.fillStyle = C.dark;
       rr(ctx, x+6, y, 5, 8, 2);
+    }
+    // Keep feet planted while the upper body absorbs recoil or takes a breath.
+    ctx.translate(pose === 'kick' ? -4 : pose === 'inhale' ? 1 : 0, step*1.6);
+    if (pose === 'load' || pose === 'rack') {
+      ctx.translate(30,32); ctx.rotate(pose === 'load' ? -.58 : -.28); ctx.translate(-30,-32);
     }
     // Armoured pack and buckles
     ctx.fillStyle = C.gear; ctx.strokeStyle = '#0e1521'; ctx.lineWidth = 1.5;
@@ -51,10 +56,10 @@ CS.Sprites = (() => {
     ctx.beginPath(); ctx.ellipse(30, cy, 14, 12, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
     // Shoulder plates move opposite the boots. The hands stay on the rifle.
     for (const side of [-1,1]) {
-      const x = 26 - step*side*2, y = cy + side*12;
-      const grip = side < 0 && weapon === 'm4' ? 48 : 40;
+      const x = 26 - step*side*3, y = cy + side*(pose === 'inhale' ? 13 : 12);
+      const grip = side < 0 ? (pose === 'load' ? 33 : pose === 'rack' ? 41 : 49) : 40;
       ctx.beginPath();
-      ctx.moveTo(x,y); ctx.lineTo(36,y); ctx.lineTo(grip,cy+side*4);
+      ctx.moveTo(x,y); ctx.lineTo(36-step*side*2,y+side*1.5); ctx.lineTo(grip,cy+side*4);
       ctx.lineCap = ctx.lineJoin = 'round';
       ctx.lineWidth = 9; ctx.strokeStyle = '#101722'; ctx.stroke();
       ctx.lineWidth = 6; ctx.strokeStyle = C.dark; ctx.stroke();
@@ -66,6 +71,12 @@ CS.Sprites = (() => {
       ctx.fillStyle = '#141d2a';
       rr(ctx,grip-4,cy+side*5-3,7,6,2);
     }
+    ctx.fillStyle = '#131f2b';
+    for (const y of [20,42]) {
+      rr(ctx,18,y,7,4,1);
+      ctx.fillStyle = '#d3bb84'; ctx.fillRect(19,y+1,4,1);
+      ctx.fillStyle = '#131f2b';
+    }
     // Helmet shell, headset and visor
     const shell = ctx.createRadialGradient(29,28,1,31,32,9);
     shell.addColorStop(0,C.light); shell.addColorStop(.42,C.main); shell.addColorStop(1,C.helmet);
@@ -76,6 +87,9 @@ CS.Sprites = (() => {
     ctx.fillStyle = '#10141a';
     rr(ctx,35,26,5,12,2);
     ctx.fillStyle = '#b2eafa'; ctx.fillRect(36,27,2,5);
+    ctx.fillStyle = '#121b2d9c';
+    ctx.fillRect(27,25,2,14);
+    ctx.fillStyle = '#f3e2c5'; ctx.fillRect(29,24,4,2);
     // weapon
     if (weapon === 'm4') {
       ctx.fillStyle = '#14161a'; rr(ctx, 38, 29, 6, 6, 1);           // stock
@@ -83,18 +97,18 @@ CS.Sprites = (() => {
       ctx.fillStyle = '#748493'; ctx.fillRect(41, 28, 13, 1);        // rail highlight
       ctx.fillStyle = '#1a1d22'; rr(ctx, 44, 34, 4, 5, 1);           // magazine
       ctx.fillStyle = '#0e1013'; ctx.fillRect(54, 29, 6, 4);         // muzzle
-    } else if (weapon === 'deagle') {
-      ctx.fillStyle = '#2a2e35'; rr(ctx, 39, 29, 12, 5, 1);
-      ctx.fillStyle = '#4a5058'; ctx.fillRect(39, 28, 12, 2);        // slide
-      ctx.fillStyle = '#1a1d22'; rr(ctx, 38, 34, 4, 6, 1);           // grip
-      ctx.fillStyle = '#0e1013'; ctx.fillRect(49, 29, 3, 3);
-    } else { // knife
-      ctx.fillStyle = '#1a1d22'; rr(ctx, 37, 30, 6, 4, 1);           // handle
-      ctx.fillStyle = '#c9ced6'; ctx.strokeStyle = '#8a9099'; ctx.lineWidth = 0.7;
-      ctx.beginPath();
-      ctx.moveTo(43, 30.5); ctx.lineTo(55, 29.5); ctx.lineTo(58, 32);
-      ctx.lineTo(55, 34.5); ctx.lineTo(43, 33.5);
-      ctx.closePath(); ctx.fill(); ctx.stroke();
+    } else if (weapon === 'pump') {
+      ctx.fillStyle = '#161d26'; rr(ctx,37,28,22,7,2);
+      ctx.fillStyle = '#767d80'; ctx.fillRect(45,28,14,1);
+      ctx.fillStyle = '#b36936'; rr(ctx,pose === 'rack' ? 40 : 46,31,9,5,1);
+      ctx.fillStyle = '#ffb957'; ctx.fillRect(55,28,2,2);
+    } else {
+      ctx.fillStyle = '#141b20'; rr(ctx,37,28,15,7,2);
+      ctx.fillRect(51,30,13,3);
+      ctx.fillStyle = '#889470'; ctx.fillRect(39,32,13,3);
+      ctx.fillStyle = '#182229'; rr(ctx,39,26,12,5,1);
+      ctx.fillStyle = '#76d6d1'; ctx.fillRect(49,26,2,5);
+      ctx.fillStyle = '#0a0f16'; ctx.fillRect(60,29,4,5);
     }
   }
 
@@ -153,18 +167,17 @@ CS.Sprites = (() => {
       add('grenade', c);
     }
 
-    // soldiers: blue/red x m4/deagle/knife
-    for (const team of ['blue', 'red']) {
-      for (const weapon of ['m4', 'deagle', 'knife']) {
-        const c = makeCanvas(64, 64), x = c.getContext('2d');
-        drawSoldier(x, team, weapon);
-        add(`soldier_${team}_${weapon}`, c);
-      }
-      for (const gait of ['walk','strafe']) {
-        for (const step of [-3,-2,-1,1,2,3]) {
+    // All poses share the same pivot and physics body.
+    for (const team of ['blue','red']) {
+      for (const weapon of team === 'red' ? ['m4'] : ['m4','pump','sniper']) {
+        const frame = (name,step,lateral) => {
           const c = makeCanvas(64,64);
-          drawSoldier(c.getContext('2d'),team,'m4',step/3,gait === 'strafe');
-          add(`soldier_${team}_${gait}_${step}`,c);
+          drawSoldier(c.getContext('2d'),team,weapon,step,lateral,name);
+          add(`soldier_${team}_${weapon}`+(name ? '_'+name : ''),c);
+        };
+        for (const pose of ['','inhale','kick','rack','load']) frame(pose,0,false);
+        for (const gait of ['walk','strafe']) {
+          for (const step of [-3,-2,-1,1,2,3]) frame(gait+'_'+step,step/3,gait === 'strafe');
         }
       }
     }
@@ -213,26 +226,34 @@ CS.Sprites = (() => {
 
   }
 
-  function stepBot(bot,dt) {
-    const dx = bot.x - (bot.stepX ?? bot.x), dy = bot.y - (bot.stepY ?? bot.y);
-    bot.stepX = bot.x; bot.stepY = bot.y;
+  function stepActor(actor,dt,elapsed) {
+    const dx = actor.x - (actor.stepX ?? actor.x), dy = actor.y - (actor.stepY ?? actor.y);
+    actor.stepX = actor.x; actor.stepY = actor.y;
     const distance = Math.hypot(dx,dy);
-    let key = `soldier_${bot.team}_m4`;
+    const weapon = CS.Weapons[actor.weaponSlot || 1];
+    const base = `soldier_${actor.team}_${weapon.id}`;
+    let key = base;
     if (distance <= 10*dt) {
       // Rendering can run faster than the physics clock.
-      bot.stepIdle = (bot.stepIdle || 0) + dt;
-      if (bot.stepIdle < .05) return;
+      actor.stepIdle = (actor.stepIdle || 0) + dt;
+      if (actor.stepIdle < .05 && actor.stepPose?.startsWith(base)) key = actor.stepPose;
+      else if (Math.sin(elapsed*3 + actor.phase) > .35) key += '_inhale';
     } else if (distance < 32) {
-      bot.stepIdle = 0;
-      // One stride per 56 world units, independent of frame rate and bot speed.
-      bot.stride = ((bot.stride ?? bot.phase) + distance*Math.PI/28) % (2*Math.PI);
-      const step = Math.round(Math.sin(bot.stride)*3);
-      const along = dx*Math.cos(bot.angle) + dy*Math.sin(bot.angle);
+      actor.stepIdle = 0;
+      // One stride per 56 world units, independent of frame rate and movement speed.
+      actor.stride = ((actor.stride ?? actor.phase) + distance*Math.PI/28) % (2*Math.PI);
+      const step = Math.round(Math.sin(actor.stride)*3);
+      const along = dx*Math.cos(actor.angle) + dy*Math.sin(actor.angle);
       const gait = Math.abs(along) < .7*distance ? 'strafe' : 'walk';
-      if (step) key = `soldier_${bot.team}_${gait}_${step}`;
+      if (step) key += `_${gait}_${step}`;
+      actor.stepPose = key;
     }
-    if (bot.sprite.texture.key !== key) bot.sprite.setTexture(key);
+    actor.kick = Math.max(0,(actor.kick || 0)-dt);
+    if (actor.reloading || actor.botReloadT > 0) key = base + (Math.sin(elapsed*9)>0 ? '_rack' : '_load');
+    else if (actor.kick > .076) key = base+'_kick';
+    else if (!weapon.auto && actor.fireCd > .25 && actor.fireCd < weapon.interval-.24) key = base+'_rack';
+    if (actor.sprite.texture.key !== key) actor.sprite.setTexture(key);
   }
 
-  return { build, stepBot };
+  return { build, stepActor };
 })();

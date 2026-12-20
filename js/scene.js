@@ -96,9 +96,7 @@ CS.MainScene = class extends Phaser.Scene {
     this.impactFlashes = [];
     this.blasts = [];
     this.grenadeList = [];
-    this.swings = [];
     this.damageIndicators = [];
-    this.muzzleIllum = 0; this.muzzleIllumMax = 0.14; this.muzzleIllumR = 460;
     this.netRole = CS.Net.role || null; this.guestActor = null; this.remoteInput = null;
     this.snapT = 0; this.inputT = 0;
     this.targeting = false;
@@ -109,7 +107,7 @@ CS.MainScene = class extends Phaser.Scene {
 
     // ambient dust motes
     this.motes = [];
-    for (let i = 0; i < 60; i++) {
+    for (let i = 0; i < 180; i++) {
       this.motes.push({
         x: Math.random() * CS.WORLD_W, y: Math.random() * CS.WORLD_H,
         vx: (Math.random() - 0.5) * 8, vy: (Math.random() - 0.5) * 8 - 3,
@@ -134,7 +132,7 @@ CS.MainScene = class extends Phaser.Scene {
     this.scoreBlue = 0; this.scoreRed = 0;
     this.bullets.length = 0; this.particles.length = 0;
     this.flashes.length = 0; this.blasts.length = 0; this.grenadeList.length = 0; this.impactFlashes.length = 0;
-    this.swings.length = 0; this.damageIndicators.length = 0; this.muzzleIllum = 0;
+    this.damageIndicators.length = 0;
     this.targeting = false; this.trauma = 0;
     this.physics.resume();
     this.hitmarkerT = 0;
@@ -155,9 +153,10 @@ CS.MainScene = class extends Phaser.Scene {
     p.sprite.setVelocity(0, 0);
     if (p.sprite.body) p.sprite.body.enable = CS.Net.role !== 'guest';
     p.hp = 100; p.alive = true; p.kills = 0; p.deaths = 0;
+    p.scoping = false; p.focus = 0;
     p.weaponSlot = 1; p.reloading = false; p.fireCd = 0; p.bloom = 0;
     p.invuln = 2; p.respawnT = 0; p.grenades = 2;
-    p.loadouts = { 1: { ammo: 30, reserve: 120 }, 2: { ammo: 7, reserve: 35 } };
+    p.loadouts = CS.freshLoadouts();
     this.applyLoadout(p);
     p.sprite.setTexture('soldier_blue_m4');
     p.sprite.setVisible(true); p.shadow.setVisible(true);
@@ -267,20 +266,19 @@ CS.MainScene = class extends Phaser.Scene {
 
   // ================= WEAPONS =================
   applyLoadout(a) {
-    const w = CS.Weapons[a.weaponSlot];
-    if (w.melee) { a.ammo = 0; a.reserve = 0; return; }
     a.ammo = a.loadouts[a.weaponSlot].ammo;
     a.reserve = a.loadouts[a.weaponSlot].reserve;
   }
   stashLoadout(a) {
-    const w = CS.Weapons[a.weaponSlot];
-    if (!w.melee) a.loadouts[a.weaponSlot] = { ammo: a.ammo, reserve: a.reserve };
+    a.loadouts[a.weaponSlot] = { ammo: a.ammo, reserve: a.reserve };
   }
   switchWeapon(slot, a = this.player) {
     if (this.netRole === 'guest') { CS.Net.sendInput({kind:'slot',slot}); return; }
     if (this.state !== 'playing') return;
     const p = a;
     if (!p.alive || !CS.Weapons[slot] || slot === p.weaponSlot) return;
+    this.endScope(p);
+    p.bloom = 0;
     this.stashLoadout(p);
     p.weaponSlot = slot;
     p.reloading = false;
@@ -294,18 +292,40 @@ CS.MainScene = class extends Phaser.Scene {
     if (this.netRole === 'guest') { CS.Net.sendInput({kind:'reload'}); return; }
     if (this.state !== 'playing') return;
     const p = a, w = CS.Weapons[p.weaponSlot];
-    if (!p.alive || w.melee || p.reloading || p.ammo >= w.mag || p.reserve <= 0) return;
+    if (!p.alive || p.reloading || p.ammo >= w.mag || p.reserve <= 0) return;
+    this.endScope(p);
     p.reloading = true; p.reloadT = w.reloadTime;
     CS.SFX.reload();
   }
 
+  beginScope(a = this.player) {
+    if (this.state !== 'playing' || !a.alive || a.weaponSlot !== 3 || a.reloading || a.scoping) return;
+    if (!a.ammo) { this.tryReload(a); return; }
+    a.scoping = true;
+    a.focus = 0;
+    if (this.netRole === 'guest') CS.Net.sendInput({kind:'scope'});
+  }
+
+  updateFocus(a,dt) {
+    if (a.scoping) a.focus = Math.min(1,a.focus + dt / CS.Weapons[3].focusTime);
+  }
+
+  endScope(a = this.player, fire = false, mouse = CS.Input.mouse) {
+    if (!a?.scoping) return;
+    fire = fire && a.weaponSlot === 3 && a.alive && this.state === 'playing';
+    if (this.netRole === 'guest') CS.Net.sendInput({kind:'release',fire,x:mouse.x,y:mouse.y});
+    else if (fire) this.tryFire(a,this.getAimPoint(a,mouse));
+    a.scoping = false;
+    a.focus = 0;
+  }
+
   currentSpread(a = this.player) {
     const p = a, w = CS.Weapons[p.weaponSlot];
-    if (w.melee) return 0.01;
     if (this.netRole === 'guest' && p.netSpread != null) return p.netSpread;
     const spd = Math.hypot(p.sprite.body.velocity.x, p.sprite.body.velocity.y);
     const moveRatio = Math.min(1, spd / p.speed);
-    return w.spreadBase + p.bloom + moveRatio * w.spreadMove;
+    const base = p.scoping ? .001 + (w.spreadBase-.001)*(1-p.focus)**2 : w.spreadBase;
+    return base + p.bloom + moveRatio * w.spreadMove;
   }
 
   // point under the cursor, capped at weapon range + elliptical dispersion radii
@@ -313,7 +333,7 @@ CS.MainScene = class extends Phaser.Scene {
     const p = a, w = CS.Weapons[p.weaponSlot];
     const baseAngle = Math.atan2(m.y - p.y, m.x - p.x);
     const aimDist = Math.max(30, Math.min(Math.hypot(m.x - p.x, m.y - p.y), w.range || 900));
-    const dispA = Math.tan(this.currentSpread(a)) * aimDist + 6; // along the shot line
+    const dispA = Math.tan(this.currentSpread(a)) * aimDist + (p.scoping ? 6 - 5*p.focus : 6); // along the shot line
     return {
       tx: p.x + Math.cos(baseAngle) * aimDist,
       ty: p.y + Math.sin(baseAngle) * aimDist,
@@ -331,34 +351,31 @@ CS.MainScene = class extends Phaser.Scene {
   tryFire(a = this.player, aimOverride = null) {
     const p = a, w = CS.Weapons[p.weaponSlot];
     if (!p.alive || p.reloading || p.fireCd > 0) return;
-    if (w.melee) { this.meleeAttack(p); return; }
     if (p.ammo <= 0) { this.tryReload(p); CS.SFX.click(); return; }
     const {x:mx, y:my} = this.muzzlePoint(p, w);
     // fire at the cursor zone: bullet stops at the aim point, scatter = accuracy
     const aim = aimOverride || this.getAimPoint(p);
     // elliptical dispersion: tighter along the shot line, wider sideways
     const ca = Math.cos(aim.baseAngle), sn = Math.sin(aim.baseAngle);
-    const offA = CS.scatter() * aim.dispA, offP = CS.scatter() * aim.dispP;
-    const ix = aim.tx + ca * offA - sn * offP, iy = aim.ty + sn * offA + ca * offP;
-    const bdx = ix - mx, bdy = iy - my;
-    const blen = Math.hypot(bdx, bdy) || 1;
-    this.bullets.push({
-      x: mx, y: my, px: mx, py: my,
-      vx: bdx / blen * w.bulletSpeed, vy: bdy / blen * w.bulletSpeed,
-      team: 'blue', damage: w.damage, life: 1.6, owner: p,
-      maxDist: blen, traveled: 0,
-      aimX: aim.tx, aimY: aim.ty, disp: aim.disp,
-    });
+    for (let i=0; i<(w.pellets || 1); i++) {
+      const offA = CS.scatter() * aim.dispA, offP = CS.scatter() * aim.dispP;
+      const ix = aim.tx + ca * offA - sn * offP, iy = aim.ty + sn * offA + ca * offP;
+      const bdx = ix - mx, bdy = iy - my;
+      const blen = Math.hypot(bdx, bdy) || 1;
+      this.bullets.push({
+        x: mx, y: my, px: mx, py: my,
+        vx: bdx / blen * w.bulletSpeed, vy: bdy / blen * w.bulletSpeed,
+        weapon: w.id, team: 'blue', damage: w.damage, life: 1.6, owner: p,
+        maxDist: blen, traveled: 0,
+        aimX: aim.tx, aimY: aim.ty, disp: aim.disp,
+      });
+    }
     p.ammo--; p.fireCd = w.interval;
     p.bloom = Math.min(w.bloomMax, p.bloom + w.bloomPerShot);
-    this.flashes.push({ x: mx, y: my, angle: p.angle, t: 0.09, max: 0.09, team: 'blue' });
+    p.kick = .15;
+    this.flashes.push({ x: mx, y: my, angle: aim.baseAngle, t: .11, max: .11, team: 'blue', weapon:w.id });
     for (let i = 0; i < 3; i++) {
-      this.particles.push({ type: 'dust', x: mx, y: my, vx: Math.cos(p.angle) * (40 + Math.random() * 60) + (Math.random() - 0.5) * 30, vy: Math.sin(p.angle) * (40 + Math.random() * 60) + (Math.random() - 0.5) * 30, life: 0.4, maxLife: 0.4, size: 3 + Math.random() * 4, friction: 0.9 });
-    }
-    // Muzzle light for the local player
-    if (p === this.player) {
-      this.muzzleIllum = this.muzzleIllumMax;
-      this.muzzleIllumR = p.weaponSlot === 2 ? 540 : 460;
+      this.particles.push({ type: 'smoke', x: mx, y: my, vx: Math.cos(p.angle) * (40 + Math.random() * 60) + (Math.random() - 0.5) * 30, vy: Math.sin(p.angle) * (40 + Math.random() * 60) + (Math.random() - 0.5) * 30, life: 0.4, maxLife: 0.4, size: 3 + Math.random() * 4, friction: 0.9 });
     }
     // eject shell casing
     const side = p.angle + Math.PI / 2;
@@ -373,24 +390,6 @@ CS.MainScene = class extends Phaser.Scene {
     const keys = p === this.player ? CS.Input.keys : this.remoteInput?.keys;
     const stealth = keys?.ShiftLeft || keys?.ShiftRight;
     this.alertBots(p.x, p.y, stealth ? 260 : 650, 'red');
-  }
-
-  meleeAttack(a = this.player) {
-    const p = a, w = CS.Weapons[p.weaponSlot];
-    p.fireCd = w.interval;
-    CS.SFX.knife();
-    this.addTrauma(w.shake * 0.05);
-    this.swings.push({ x: p.x, y: p.y, angle: p.angle, t: 0.16, max: 0.16 });
-    for (const bot of this.bots) {
-      if (!bot.alive || bot.team !== 'red') continue;
-      const d = Math.hypot(bot.x - p.x, bot.y - p.y);
-      if (d > w.range + bot.r || CS.segmentBlocked(p.x,p.y,bot.x,bot.y)) continue;
-      const toBot = Math.atan2(bot.y - p.y, bot.x - p.x);
-      if (Math.abs(CS.angleDiff(toBot, p.angle)) > w.arc) continue;
-      const toPlayer = Math.atan2(p.y - bot.y, p.x - bot.x);
-      const backstab = Math.abs(CS.angleDiff(toPlayer, bot.angle)) > 2.1;
-      this.damageEntity(bot, backstab ? w.backstab : w.damage, 'blue', p);
-    }
   }
 
   alertBots(x, y, radius, forTeam = null) {
@@ -415,7 +414,7 @@ CS.MainScene = class extends Phaser.Scene {
     return { x: tx, y: ty };
   }
   beginGrenadeTarget() {
-    if (this.state !== 'playing' || !this.player.alive || this.player.grenades <= 0) return;
+    if (this.state !== 'playing' || !this.player.alive || this.player.scoping || this.player.grenades <= 0) return;
     this.targeting = true;
   }
   releaseGrenade() {
@@ -537,7 +536,6 @@ CS.MainScene = class extends Phaser.Scene {
     this.updateGrenades(dt);
     this.updateParticles(dt);
     this.updateMotes(dt);
-    if (this.muzzleIllum > 0) this.muzzleIllum = Math.max(0, this.muzzleIllum - dt);
     for (let i = this.impactFlashes.length - 1; i >= 0; i--) {
       const f = this.impactFlashes[i]; f.t -= dt;
       if (f.t <= 0) this.impactFlashes.splice(i, 1);
@@ -633,7 +631,8 @@ CS.MainScene = class extends Phaser.Scene {
     p.sprite.setAlpha(p.invuln > 0 ? .88 + .12*Math.cos(this.elapsed*8) : 1);
 
     // firing
-    const wantFire = input.mouse.justDown || (input.mouse.down && w.auto);
+    this.updateFocus(p,dt);
+    const wantFire = !w.focusTime && (input.mouse.justDown || (input.mouse.down && w.auto));
     if (wantFire) this.tryFire();
   }
 
@@ -672,7 +671,7 @@ CS.MainScene = class extends Phaser.Scene {
     bot.remote = true; bot.grenades = 2; bot.invuln = 2;
     this.addHumanAura(bot);
     bot.dmgMult = 1;
-    bot.loadouts = { 1: { ammo: 30, reserve: 120 }, 2: { ammo: 7, reserve: 35 } };
+    bot.loadouts = CS.freshLoadouts();
     bot.vis = new CS.Visibility(); bot.vis.rays = 100;
     this.visInstances.push(bot.vis);
     this.bots.push(bot);
@@ -703,7 +702,11 @@ CS.MainScene = class extends Phaser.Scene {
     const a = this.guestActor;
     if (a && data?.kind === 'slot' && [1,2,3].includes(data.slot)) this.switchWeapon(data.slot,a);
     if (a && data?.kind === 'reload') this.tryReload(a);
-    if (a && data?.kind === 'tap' && Number.isFinite(data.x) && Number.isFinite(data.y)) {
+    if (a && data?.kind === 'scope') this.beginScope(a);
+    if (a && data?.kind === 'release' && Number.isFinite(data.x) && Number.isFinite(data.y)) {
+      this.endScope(a,data.fire === true,data);
+    }
+    if (a && a.weaponSlot !== 3 && data?.kind === 'tap' && Number.isFinite(data.x) && Number.isFinite(data.y)) {
       this.tryFire(a, this.getAimPoint(a,data));
     }
     if (data && data.kind === 'dayNight') {
@@ -733,6 +736,7 @@ CS.MainScene = class extends Phaser.Scene {
         a.reloading = false;
       }
     }
+    this.updateFocus(a,dt);
     if (!inp) { a.sprite.setVelocity(0, 0); return; }
     const keys = inp.keys || {};
 
@@ -755,7 +759,7 @@ CS.MainScene = class extends Phaser.Scene {
       hp: Math.round(a.hp), maxHp: a.maxHp, alive: a.alive, elite: !!a.elite, human: !!a.human,
       weaponSlot: a.weaponSlot, ammo: a.ammo, reserve: a.reserve,
       grenades:a.grenades, reloading:a.reloading, reloadT:a.reloadT, respawnT:a.respawnT,
-      kills:a.kills, deaths:a.deaths, spread:a.remote ? this.currentSpread(a) : undefined,
+      kills:a.kills, deaths:a.deaths, kick:a.kick, fireCd:a.fireCd, botReloadT:a.botReloadT, spread:a.remote ? this.currentSpread(a) : undefined,
     }));
     return {
       kind: 'snap', state: this.state, map: this.mapId || CS.Settings.map || 'quay', mapMult: this.mapMult || 1,
@@ -764,14 +768,16 @@ CS.MainScene = class extends Phaser.Scene {
       scoreBlue: this.scoreBlue, scoreRed: this.scoreRed,
       me: this.guestActor ? this.guestActor.id : null,
       actors,
-      bullets: this.bullets.map(b => ({ x: Math.round(b.x), y: Math.round(b.y), px: Math.round(b.px), py: Math.round(b.py), team: b.team })),
-      flashes: this.flashes.map(f => ({ x: Math.round(f.x), y: Math.round(f.y), angle: f.angle, t: f.t, max: f.max, team: f.team })),
+      bullets: this.bullets.map(b => ({ x: Math.round(b.x), y: Math.round(b.y), px: Math.round(b.px), py: Math.round(b.py), team: b.team, weapon:b.weapon })),
+      impacts: this.impactFlashes,
+      flashes: this.flashes.map(f => ({ x: Math.round(f.x), y: Math.round(f.y), angle: f.angle, t: f.t, max: f.max, team: f.team, weapon:f.weapon })),
     };
   }
 
   // ---- guest: remote render mode (no local simulation) ----
   updateGuest(dt) {
     const input = CS.Input;
+    this.updateFocus(this.player,dt);
     if (input.mouse.justDown) CS.Net.sendInput({kind:'tap',x:input.mouse.x,y:input.mouse.y});
     this.inputT -= dt;
     if (this.inputT <= 0 && CS.Net.conn && CS.Net.conn.open) {
@@ -816,7 +822,10 @@ CS.MainScene = class extends Phaser.Scene {
     this.scoreBlue = s.scoreBlue; this.scoreRed = s.scoreRed;
     const previousState = this.state;
     this.state = s.state;
-    if (s.state === 'paused') CS.Input.mouse.down = CS.Input.mouse.justDown = false;
+    if (s.state === 'paused') {
+      CS.Input.mouse.down = CS.Input.mouse.justDown = false;
+      this.player.scoping = false; this.player.focus = 0;
+    }
     document.getElementById('pause-screen').classList.toggle('hidden',s.state !== 'paused');
     if (s.state === 'playing') document.getElementById('end-screen').classList.add('hidden');
     this.grenadeList = s.grenades;
@@ -856,12 +865,18 @@ CS.MainScene = class extends Phaser.Scene {
     }
     if (s.state === 'over' && previousState !== 'over') this.endGame(this.scoreBlue >= this.scoreRed);
     this.bullets = s.bullets.map(b => ({ ...b }));
+    this.impactFlashes = s.impacts || [];
     this.flashes = s.flashes.map(f => ({ ...f }));
   }
 
   applyNetActor(a, d) {
+    if (!d.alive || d.reloading || d.weaponSlot !== 3) { a.scoping=false; a.focus=0; }
+    a.kick = d.kick; a.fireCd = d.fireCd; a.botReloadT = d.botReloadT;
     a.netTarget = { x: d.x, y: d.y, angle: d.angle };
     a.hp = d.hp; a.maxHp = d.maxHp;
+    if (a === this.player && a.weaponSlot === d.weaponSlot && d.ammo < a.ammo) {
+      CS.SFX.shot(CS.Weapons[d.weaponSlot].sound);
+    }
     if (a.weaponSlot !== d.weaponSlot) a.sprite.setTexture('soldier_' + a.team + '_' + CS.Weapons[d.weaponSlot].id);
     a.grenades=d.grenades; a.netSpread=d.spread; a.respawnT=d.respawnT;
     a.kills=d.kills; a.deaths=d.deaths; a.reloading=d.reloading; a.reloadT=d.reloadT;
@@ -1117,9 +1132,10 @@ CS.MainScene = class extends Phaser.Scene {
       team: bot.team, damage: R.damage * (bot.dmgMult || 1), life: 1.1, owner: bot,
     });
     bot.botMag--; bot.fireCd = R.interval;
+    bot.kick = .15;
     this.flashes.push({ x: mx, y: my, angle: bot.angle, t: 0.07, max: 0.07, team: bot.team });
     for (let i = 0; i < 2; i++) {
-      this.particles.push({ type: 'dust', x: mx, y: my, vx: Math.cos(bot.angle) * (30 + Math.random() * 40) + (Math.random() - 0.5) * 20, vy: Math.sin(bot.angle) * (30 + Math.random() * 40) + (Math.random() - 0.5) * 20, life: 0.35, maxLife: 0.35, size: 3 + Math.random() * 3, friction: 0.9 });
+      this.particles.push({ type: 'smoke', x: mx, y: my, vx: Math.cos(bot.angle) * (30 + Math.random() * 40) + (Math.random() - 0.5) * 20, vy: Math.sin(bot.angle) * (30 + Math.random() * 40) + (Math.random() - 0.5) * 20, life: 0.35, maxLife: 0.35, size: 3 + Math.random() * 3, friction: 0.9 });
     }
     const pan = (bot.x - CS.WORLD_W / 2) / (CS.WORLD_W / 2);
     CS.SFX.shot('bot', pan, Math.max(0.12, 0.8 - distT / 1000));
@@ -1182,13 +1198,18 @@ CS.MainScene = class extends Phaser.Scene {
         }
         this.bullets.splice(i, 1);
       } else if (b.maxDist != null && b.traveled >= b.maxDist) {
-        // round ends at the aim point: small fizzle, never flies beyond the cursor
+        // Dust where a missed round ends at the cursor.
         for (let k = 0; k < 2; k++) {
-          this.particles.push({ type: 'spark', x: b.x, y: b.y, vx: (Math.random() - 0.5) * 90, vy: (Math.random() - 0.5) * 90, life: 0.12, maxLife: 0.12, size: 1.3, friction: 0.85, color: 0x9fd8ff });
+          this.particles.push({ type: 'dust', x: b.x, y: b.y, vx: (Math.random() - 0.5) * 90, vy: (Math.random() - 0.5) * 90, life: 0.12, maxLife: 0.12, size: 3, friction: 0.85 });
         }
         this.bullets.splice(i, 1);
       } else if (b.life <= 0 || b.x < 0 || b.x > CS.WORLD_W || b.y < 0 || b.y > CS.WORLD_H) {
         this.bullets.splice(i, 1);
+      } else {
+        // Render a fixed exposure independent of frame rate. Collision uses
+        // the entire segment above and resets px/py at the next tick.
+        const exposure = Math.min(.016,b.traveled == null ? dt : b.traveled/Math.hypot(b.vx,b.vy));
+        b.px = b.x - b.vx*exposure; b.py = b.y - b.vy*exposure;
       }
     }
   }
@@ -1218,6 +1239,7 @@ CS.MainScene = class extends Phaser.Scene {
   }
 
   killEntity(e, attacker, sprayAngle) {
+    e.scoping = false; e.focus = 0;
     e.alive = false; e.hp = 0; e.deaths++; e.respawnT = 3;
     e.sprite.setVelocity(0, 0);
     if (e.sprite.body) e.sprite.body.enable = false;
@@ -1308,6 +1330,7 @@ CS.MainScene = class extends Phaser.Scene {
     if (e.sprite.body) e.sprite.body.enable = true;
     e.x = x; e.y = y;
     e.hp = e.maxHp; e.alive = true; e.invuln = 2;
+    e.fireCd = 0; e.kick = 0;
     if (e !== this.player && !e.remote) {
       e.patrolTarget = this.choosePatrolTarget(e);
       e.patrolT = e.patrolDuration || 5;
@@ -1316,7 +1339,7 @@ CS.MainScene = class extends Phaser.Scene {
       e.flowT = 0;
     }
     if (e === this.player || e.remote) {
-      e.loadouts = { 1: { ammo: 30, reserve: 120 }, 2: { ammo: 7, reserve: 35 } };
+      e.loadouts = CS.freshLoadouts();
       e.weaponSlot = 1; this.applyLoadout(e);
       e.sprite.setTexture('soldier_blue_m4');
       e.bloom = 0; e.reloading = false; e.grenades = 2;
@@ -1364,7 +1387,7 @@ CS.MainScene = class extends Phaser.Scene {
   updateMotes(dt) {
     for (const m of this.motes) {
       m.x += (m.vx + Math.sin(this.elapsed * 0.7 + m.phase) * 3) * dt;
-      m.y += m.vy * dt;
+      m.y += (m.vy + Math.sin(m.phase+this.elapsed*.44)*5) * dt;
       if (m.x < 0) m.x += CS.WORLD_W; if (m.x > CS.WORLD_W) m.x -= CS.WORLD_W;
       if (m.y < 0) m.y += CS.WORLD_H; if (m.y > CS.WORLD_H) m.y -= CS.WORLD_H;
     }
@@ -1391,15 +1414,16 @@ CS.MainScene = class extends Phaser.Scene {
     this.playerAura.setVisible(p.alive);
     this.playerAura.setAlpha(0.15 + 0.04 * Math.sin(this.elapsed * 3));
     this.playerAura.setScale(1.25 + 0.05 * Math.sin(this.elapsed * 2));
+    if (p.alive) CS.Sprites.stepActor(p,dt,this.elapsed);
     // Sync walking poses even when only a limb is visible.
     this.allyPolys = [];
     for (const bot of this.bots) {
       bot.x = bot.sprite.x; bot.y = bot.sprite.y;
-      if (bot.team === 'blue' && bot.alive && bot.vis) {
+      if (!p.scoping && bot.team === 'blue' && bot.alive && bot.vis) {
         bot.vis.compute(bot.x, bot.y, bot.angle);
         if (bot.vis.polygon.length) this.allyPolys.push(bot.vis.polygon);
       }
-      if (bot.alive && !bot.human) CS.Sprites.stepBot(bot,dt);
+      if (bot.alive) CS.Sprites.stepActor(bot,dt,this.elapsed);
       if (bot.team === 'red') continue;
       bot.shadow.setPosition(bot.x+9, bot.y+7).setScale(1.25);
       if (bot.aura) {
@@ -1419,7 +1443,12 @@ CS.MainScene = class extends Phaser.Scene {
         v.lineStyle(pt.size, pt.color, a);
         v.beginPath(); v.moveTo(pt.x, pt.y); v.lineTo(pt.x - pt.vx * 0.02, pt.y - pt.vy * 0.02); v.strokePath();
       } else if (pt.type === 'shell') {
-        v.fillStyle(0xc8a24a, a); v.fillRect(pt.x - 1.5, pt.y - 1, 3, 2);
+        const dx=Math.cos(pt.life*31)*2, dy=Math.sin(pt.life*31)*2;
+        v.lineStyle(1.7,0xffcc71,a);
+        v.lineBetween(pt.x-dx,pt.y-dy,pt.x+dx,pt.y+dy);
+      } else if (pt.type === 'smoke') {
+        v.fillStyle(0xbab8ae,.19*a);
+        v.fillCircle(pt.x,pt.y,pt.size*(1+2.6*(1-a)));
       } else if (pt.type === 'dust') {
         v.fillStyle(0x8a948a, a * 0.25); v.fillCircle(pt.x, pt.y, pt.size * (2 - a));
       } else { // blood
@@ -1428,7 +1457,9 @@ CS.MainScene = class extends Phaser.Scene {
       }
     }
     for (const m of this.motes) {
-      v.fillStyle(0xaab5aa, 0.08 + 0.05 * Math.sin(this.elapsed * 2 + m.phase));
+      if (Math.abs(m.x-p.x)>930 || Math.abs(m.y-p.y)>640) continue;
+      const light = .15 + .09*Math.sin(this.elapsed*1.7 + m.phase);
+      v.fillStyle(this.night>.5 ? 0xbddaf8 : 0xffe3ae, light);
       v.fillCircle(m.x, m.y, m.size);
     }
 
@@ -1486,9 +1517,7 @@ CS.MainScene = class extends Phaser.Scene {
     const p = this.player;
     ctx.beginPath();
     this.appendPolygon(ctx, this.vis.polygon, p.x, p.y);
-    for (const bot of this.bots) {
-      if (bot.team === 'blue' && bot.alive && bot.vis) this.appendPolygon(ctx, bot.vis.polygon, bot.x, bot.y);
-    }
+    for (const poly of this.allyPolys) this.appendPolygon(ctx,poly,0,0);
     ctx.clip();
   }
 
@@ -1518,7 +1547,7 @@ CS.MainScene = class extends Phaser.Scene {
 
   drawReloadIndicator(ctx) {
     const p = this.player, w = CS.Weapons[p.weaponSlot];
-    if (!p.alive || w.melee || !p.reloading) return;
+    if (!p.alive || !p.reloading) return;
     const progress = Math.max(0, Math.min(1, 1 - p.reloadT / w.reloadTime));
     const x = p.x + 18, y = p.y - 30, width = 36, height = 4;
     ctx.save();
@@ -1535,45 +1564,7 @@ CS.MainScene = class extends Phaser.Scene {
     ctx.save();
     this.clipVisible(ctx);
     ctx.globalCompositeOperation = 'lighter';
-    // bullet tracers (visible even in darkness): glow + core
-    for (const b of this.bullets) {
-      if (!this.pointVisible(b.x, b.y) && !this.pointVisible(b.px, b.py)) continue;
-      const glow = b.team === 'blue' ? '120,180,255' : '255,110,110';
-      ctx.strokeStyle = `rgba(${glow},0.22)`; ctx.lineWidth = 7;
-      ctx.beginPath(); ctx.moveTo(b.px, b.py); ctx.lineTo(b.x, b.y); ctx.stroke();
-      ctx.strokeStyle = `rgba(${glow},0.95)`; ctx.lineWidth = 3;
-      ctx.beginPath(); ctx.moveTo(b.px, b.py); ctx.lineTo(b.x, b.y); ctx.stroke();
-      ctx.strokeStyle = 'rgba(255,255,255,0.95)'; ctx.lineWidth = 1.2;
-      ctx.beginPath(); ctx.moveTo(b.px, b.py); ctx.lineTo(b.x, b.y); ctx.stroke();
-    }
-    // muzzle flashes
-    for (let i = this.flashes.length - 1; i >= 0; i--) {
-      const f = this.flashes[i];
-      f.t -= dt;
-      if (f.t <= 0) { this.flashes.splice(i, 1); continue; }
-      if (!this.pointVisible(f.x, f.y)) continue;
-      const a = f.t / f.max;
-      const r = 24 + 44 * a;
-      const col = f.team === 'blue' ? '160,200,255' : '255,180,140';
-      // wide soft glow
-      const glow = ctx.createRadialGradient(f.x, f.y, 1, f.x, f.y, r * 1.8);
-      glow.addColorStop(0, `rgba(${col},${0.35 * a})`);
-      glow.addColorStop(1, `rgba(${col},0)`);
-      ctx.fillStyle = glow;
-      ctx.beginPath(); ctx.arc(f.x, f.y, r * 1.8, 0, Math.PI * 2); ctx.fill();
-      // hot core
-      const grad = ctx.createRadialGradient(f.x, f.y, 1, f.x, f.y, r);
-      grad.addColorStop(0, `rgba(255,255,235,${a})`);
-      grad.addColorStop(0.35, `rgba(${col},${0.7 * a})`);
-      grad.addColorStop(1, `rgba(${col},0)`);
-      ctx.fillStyle = grad;
-      ctx.beginPath(); ctx.arc(f.x, f.y, r, 0, Math.PI * 2); ctx.fill();
-      // muzzle streak
-      ctx.strokeStyle = `rgba(255,240,200,${0.9 * a})`; ctx.lineWidth = 4;
-      ctx.beginPath();
-      ctx.moveTo(f.x, f.y); ctx.lineTo(f.x + Math.cos(f.angle) * 54 * a, f.y + Math.sin(f.angle) * 54 * a);
-      ctx.stroke();
-    }
+    CS.Port.gunfire(this,dt);
     // bullet impact light flashes
     for (const f of this.impactFlashes) {
       if (!this.pointVisible(f.x, f.y)) continue;
@@ -1600,17 +1591,6 @@ CS.MainScene = class extends Phaser.Scene {
     }
     ctx.restore();
     ctx.globalCompositeOperation = 'lighter';
-    // knife swings
-    for (let i = this.swings.length - 1; i >= 0; i--) {
-      const s = this.swings[i];
-      s.t -= dt;
-      if (s.t <= 0) { this.swings.splice(i, 1); continue; }
-      const a = s.t / s.max;
-      ctx.strokeStyle = `rgba(230,240,255,${0.7 * a})`; ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.arc(s.x, s.y, 44, s.angle - 0.9 + (1 - a) * 0.6, s.angle + 0.9 + (1 - a) * 0.6);
-      ctx.stroke();
-    }
     // damage direction indicators
     for (let i = this.damageIndicators.length - 1; i >= 0; i--) {
       const d = this.damageIndicators[i];
@@ -1663,8 +1643,10 @@ CS.MainScene = class extends Phaser.Scene {
     ui.hp.textContent = Math.max(0, Math.ceil(p.hp));
     ui.hpFill.style.width = Math.max(0, p.hp) + '%';
     ui.hpFill.style.background = p.hp > 50 ? 'var(--phosphor)' : p.hp > 25 ? 'var(--amber)' : 'var(--red)';
-    ui.ammo.textContent = w.melee ? '—' : `${p.ammo} / ${p.reserve}`;
-    ui.weaponName.textContent = w.name;
+    ui.ammo.textContent = `${p.ammo} / ${p.reserve}`;
+    ui.weaponName.textContent = p.reloading ? 'Reloading' : !w.auto && p.fireCd>0 ? 'Cycling' :
+      p.scoping ? (p.focus < 1 ? 'Focusing' : this.currentSpread()>=.004 ? 'Stop to steady' : 'Release to fire') :
+      w.focusTime ? 'Sniper · hold to aim' : w.name;
     ui.grenadePips.textContent = '●'.repeat(p.grenades) + '○'.repeat(Math.max(0, 2 - p.grenades));
     ui.grenadeInfo.style.color = p.grenades > 0 ? 'var(--amber)' : 'var(--red)';
     ui.hpStatus.textContent = !p.alive ? 'KIA' : p.hp > 60 ? 'STABLE' : p.hp > 30 ? 'WOUNDED' : 'CRITICAL';
@@ -1674,12 +1656,10 @@ CS.MainScene = class extends Phaser.Scene {
     if (pipKey !== this._pipKey) {
       this._pipKey = pipKey;
       ui.ammoPips.innerHTML = '';
-      if (!w.melee) {
-        for (let i = 0; i < w.mag; i++) {
-          const s = document.createElement('span');
-          s.className = 'pip' + (i >= p.ammo ? ' spent' : '');
-          ui.ammoPips.appendChild(s);
-        }
+      for (let i = 0; i < w.mag; i++) {
+        const s = document.createElement('span');
+        s.className = 'pip' + (i >= p.ammo ? ' spent' : '');
+        ui.ammoPips.appendChild(s);
       }
     }
     ui.scoreProgressFill.style.width = (this.scoreBlue * 10) + '%';
@@ -1695,6 +1675,8 @@ CS.MainScene = class extends Phaser.Scene {
     if (this.state === 'playing') {
       this.state = 'paused';
       this.physics.pause();
+      this.endScope(this.player);
+      if (this.guestActor) this.endScope(this.guestActor);
       this.remoteInput = null; this.targeting = false;
       CS.Input.mouse.down = false; CS.Input.mouse.justDown = false;
       document.getElementById('pause-screen').classList.remove('hidden');

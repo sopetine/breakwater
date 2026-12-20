@@ -15,6 +15,9 @@ CS.Port = (() => {
     const enemy = document.createElement('canvas');
     enemy.width = enemy.height = 112;
     scene.enemyLayer = enemy.getContext('2d');
+    const lens = document.createElement('canvas');
+    lens.width = lens.height = 356;
+    scene.lens = lens.getContext('2d');
     scene.lamps = [];
     const lamps = map.lamps || walls.slice(4).filter((w,i) => i%3 === 1)
       .map(({x,y,w,h}) => [x+w*.54,y+h+4]);
@@ -245,13 +248,34 @@ CS.Port = (() => {
     }
     // Fade within each raycast polygon. Nothing is blurred through a wall.
     fog.globalCompositeOperation = 'destination-out';
-    for (const a of s.bots) if (a.team === 'blue' && a.alive && a.vis) reveal(a.vis);
+    if (!s.player.scoping) for (const a of s.bots) if (a.team === 'blue' && a.alive && a.vis) reveal(a.vis);
     // Keep even overlapping teammate views dimmer than direct sight.
     fog.globalCompositeOperation = 'source-over';
     fog.fillStyle = 'rgba(6,14,26,.47)';
     fog.fillRect(sx,sy,CS.VIEW_W,CS.VIEW_H);
     fog.globalCompositeOperation = 'destination-out';
     reveal(s.vis);
+    // At an occluding corner, soften only the lit side of the ray. The
+    // penumbra widens with distance from the corner, never through cover.
+    fog.save();
+    s.polygonPath(fog,s.vis.polygon,s.player.x,s.player.y);
+    fog.clip();
+    fog.globalCompositeOperation = 'source-over';
+    const poly = s.vis.polygon;
+    for (let i=0;i<poly.length;i++) {
+      const a=poly[i], b=poly[(i+1)%poly.length];
+      const dx=b.x-a.x, dy=b.y-a.y, len=Math.hypot(dx,dy);
+      if (len<80) continue;
+      const width=Math.min(16,len*.024);
+      const u=-dy/len*width, v=dx/len*width;
+      const edge=fog.createLinearGradient(a.x,a.y,a.x+u,a.y+v);
+      edge.addColorStop(0,'#0b1b2c88'); edge.addColorStop(1,'#0b1b2c00');
+      const closer=(a.x-s.player.x)*dx+(a.y-s.player.y)*dy > 0;
+      fog.fillStyle=edge;
+      fog.beginPath(); fog.moveTo(a.x,a.y); fog.lineTo(b.x,b.y);
+      fog.lineTo(closer?b.x+u:a.x+u,closer?b.y+v:a.y+v); fog.fill();
+    }
+    fog.restore();
     // Make the tops of obstacles readable without revealing ground behind them.
     fog.fillStyle = 'rgba(0,0,0,.37)';
     fog.beginPath();
@@ -311,9 +335,15 @@ CS.Port = (() => {
     ctx.setTransform(1,0,0,1,-sx,-sy);
     ctx.clearRect(sx,sy,W,H);
     ctx.save();
+    // Blend the distant haze into the ambient pass so the full screen
+    // only needs one gradient. Night lamps clear this tint locally.
+    const haze = ctx.createRadialGradient(p.x,p.y,185,p.x,p.y,960);
+    const tint = n * (.15+.31*CS.Settings.darkness);
+    haze.addColorStop(0,`rgba(7,27,61,${tint})`);
+    haze.addColorStop(1,`rgba(${242-194*n},${206-130*n},${152-35*n},${tint+.12})`);
+    ctx.fillStyle = haze;
+    ctx.fillRect(sx,sy,W,H);
     if (n > .01) {
-      ctx.fillStyle = 'rgba(7,27,61,' + n * (.15+.31*CS.Settings.darkness) + ')';
-      ctx.fillRect(sx,sy,W,H);
       ctx.globalCompositeOperation = 'destination-out';
       glow(ctx,p.x,p.y,235,'0,0,0',.85*n);
       for (const l of s.lamps) {
@@ -330,15 +360,6 @@ CS.Port = (() => {
         ctx.fillRect(l.x-9,l.y-3,18,4);
         ctx.restore();
       }
-    }
-    ctx.globalCompositeOperation = 'lighter';
-    glow(ctx,sx+215+Math.sin(s.elapsed*.13)*92,sy+55,850,'255,188,100',.12*(1-n));
-    // Tint the visible ground under the fog so firing preserves the rear fade.
-    if (s.muzzleIllum > 0) {
-      s.polygonPath(ctx,s.vis.polygon,p.x,p.y);
-      ctx.clip();
-      const f = s.muzzleIllum / s.muzzleIllumMax;
-      glow(ctx,p.x,p.y,s.muzzleIllumR*.55,'255,200,130',.16*f*f);
     }
     ctx.restore();
     drawFog(s,sx,sy);
@@ -363,35 +384,129 @@ CS.Port = (() => {
     ctx.restore();
   }
 
+  // Draw a short exposure along the actual path, tapered toward the tail.
+  function gunfire(s,dt) {
+    const ctx = s.octx;
+    for (const b of s.bullets) {
+      if (!s.pointVisible(b.x,b.y) && !s.pointVisible(b.px,b.py)) continue;
+      const pellet = b.weapon === 'pump';
+      const tail = ctx.createLinearGradient(b.px,b.py,b.x,b.y);
+      tail.addColorStop(0,'#dd782000');
+      tail.addColorStop(.65,'#f9ac4290');
+      tail.addColorStop(1,'#fff8d7ff');
+      ctx.strokeStyle = tail;
+      ctx.beginPath(); ctx.moveTo(b.px,b.py); ctx.lineTo(b.x,b.y);
+      ctx.globalAlpha = pellet ? .08 : .13+.09*s.night;
+      ctx.lineWidth = pellet ? 3 : 5; ctx.stroke();
+      ctx.globalAlpha = pellet ? .64 : .96;
+      ctx.lineWidth = pellet ? .94 : b.weapon === 'sniper' ? 2.1 : 1.45;
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+      if (!pellet) glow(ctx,b.x,b.y,9,'255,194,100',.46);
+    }
+    for (let i=s.flashes.length-1;i>=0;i--) {
+      const f=s.flashes[i], t=f.t/f.max;
+      f.t-=dt;
+      if (f.t<=0) s.flashes.splice(i,1);
+      if (!s.pointVisible(f.x,f.y)) continue;
+      const power = f.weapon === 'pump' ? 1.28 : f.weapon === 'sniper' ? 1.48 : 1;
+      const r = 192*power;
+      // Both the flash and its reflected light stop at cover.
+      ctx.save();
+      f.poly ||= s.vis.computeCircle(f.x,f.y,r,48);
+      s.polygonPath(ctx,f.poly,f.x,f.y);
+      ctx.clip();
+      ctx.translate(f.x,f.y); ctx.rotate(f.angle);
+      glow(ctx,22,0,r,'255,143,52',(.21+.26*s.night)*t*t);
+      glow(ctx,12,0,40*power,'255,183,74',.56*t);
+      ctx.scale(power*t,power*t);
+      ctx.scale(1,.32);
+      glow(ctx,19,0,27,'255,150,27',.77);
+      glow(ctx,12,0,16,'255,248,207',1);
+      ctx.rotate(.9);
+      ctx.scale(.25,1);
+      glow(ctx,20,-3,21,'255,180,77',.58);
+      ctx.restore();
+    }
+  }
+
+  // Composite the finished view, including cover, before enlarging it.
+  function scope(s,a) {
+    const ctx = s.octx, lens = s.lens;
+    const x = a.tx, y = a.ty, focus = s.player.focus;
+    const zoom = 1+focus, r = lens.canvas.width/2, sample = r/zoom;
+    const u = x-Math.round(s.camera.scrollX), v = y-Math.round(s.camera.scrollY);
+    lens.fillStyle = '#020508';
+    lens.fillRect(0,0,2*r,2*r);
+    for (const source of [CS.game.canvas,ctx.canvas]) {
+      lens.drawImage(source,u-sample,v-sample,2*sample,2*sample,0,0,2*r,2*r);
+    }
+    ctx.save();
+    ctx.translate(x,y);
+    ctx.globalAlpha = Math.min(1,focus*4);
+    ctx.fillStyle = '#020508';
+    ctx.fillRect(-u,-v,CS.VIEW_W,CS.VIEW_H);
+    ctx.beginPath(); ctx.arc(0,0,r,0,Math.PI*2); ctx.clip();
+    ctx.drawImage(lens.canvas,-r,-r);
+    const rim = ctx.createRadialGradient(0,0,r*.45,0,0,r);
+    rim.addColorStop(0,'#76d6cc09'); rim.addColorStop(.76,'#00132136');
+    rim.addColorStop(.94,'#071722bb'); rim.addColorStop(1,'#000000');
+    ctx.fillStyle = rim; ctx.fillRect(-r,-r,2*r,2*r);
+    ctx.strokeStyle = '#020a10ed'; ctx.lineWidth = 2;
+    for (let i=0;i<4;i++) {
+      ctx.rotate(Math.PI/2);
+      ctx.beginPath(); ctx.moveTo(11,0); ctx.lineTo(r,0);
+      for(let k=28;k<105;k+=18) {
+        ctx.moveTo(k,-4); ctx.lineTo(k,4);
+      }
+      ctx.stroke();
+      ctx.fillStyle = '#08121e'; ctx.fillRect(106,-3,r-106,6);
+    }
+    ctx.strokeStyle = focus === 1 && !s.player.fireCd && s.currentSpread()<.004 ? '#87f4c5' : '#f3be72';
+    ctx.beginPath(); ctx.arc(0,0,r-8,-Math.PI/2,Math.PI*(2*focus-.5)); ctx.stroke();
+    ctx.restore();
+    return zoom;
+  }
+
   function aim(s) {
     const ctx = s.octx, p = s.player, w = CS.Weapons[p.weaponSlot];
     const scale = CS.Input.pxPerUnit || 1;
     const a = s.getAimPoint();
+    const zoom = p.scoping ? scope(s,a) : 1;
     const point = s.targeting ? s.getGrenadeTarget() : {x:a.tx, y:a.ty};
     let color = '#85ff7a';
     ctx.save();
     if (s.targeting) {
       color = '#ffbf44';
       glow(ctx,point.x,point.y,95,'255,134,24',.55);
-    } else if (!w.melee) {
+    } else {
       const muzzle = s.muzzlePoint(p,w);
       const dx = a.tx - muzzle.x, dy = a.ty - muzzle.y;
       const hit = CS.rayWall(muzzle.x,muzzle.y,Math.atan2(dy,dx),Math.hypot(dx,dy));
       if (hit.wall) {
         color = '#ffc254';
+        ctx.save();
+        if (p.scoping) {
+          ctx.beginPath(); ctx.arc(a.tx,a.ty,178,0,Math.PI*2); ctx.clip();
+          ctx.translate((hit.x-a.tx)*(zoom-1),(hit.y-a.ty)*(zoom-1));
+        }
         ctx.fillStyle = '#261906';
         ctx.fillRect(hit.x-3/scale,hit.y-3/scale,6/scale,6/scale);
         ctx.fillStyle = color;
         ctx.fillRect(hit.x-2/scale,hit.y-2/scale,4/scale,4/scale);
+        ctx.restore();
       }
     }
     if (p.reloading) color = '#cdd3da';
     if (s.hitmarkerT > 0) color = '#ff5c4a';
+    if (p.scoping) {
+      ctx.beginPath(); ctx.arc(point.x,point.y,178,0,Math.PI*2); ctx.clip();
+    }
     ctx.translate(Math.round(point.x),Math.round(point.y));
     ctx.scale(1/scale,1/scale);
     // Scatter has a standard deviation of 1/3 along each shot axis.
-    const rx = s.targeting ? 95*scale : w.melee ? 7 : Math.max(7,a.dispA*scale*2/3);
-    const ry = s.targeting || w.melee ? rx : Math.max(10,a.dispP*scale*2/3);
+    const rx = s.targeting ? 95*scale : Math.max(p.scoping?3:7,a.dispA*scale*zoom*2/3);
+    const ry = s.targeting ? rx : Math.max(p.scoping?4:10,a.dispP*scale*zoom*2/3);
     ctx.beginPath();
     ctx.ellipse(0,0,rx,ry,a.baseAngle,0,Math.PI*2);
     ctx.fillStyle = color + '16'; ctx.fill();
@@ -402,5 +517,5 @@ CS.Port = (() => {
     ctx.fillStyle = color; ctx.fill();
     ctx.restore();
   }
-  return {build,light,aim};
+  return {build,light,gunfire,aim};
 })();

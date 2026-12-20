@@ -2,7 +2,7 @@
 window.CS = window.CS || {};
 
 CS.scatter = (random = Math.random) => (random() + random() + random() - 1.5) / 1.5;
-CS.walkSpeed = (a, stealth) => a.speed * (stealth ? .45 : 1);
+CS.walkSpeed = (a, stealth) => a.speed * (stealth ? .45 : 1) * (a.scoping ? .35 : 1);
 
 CS.Weapons = {
   1: {
@@ -12,17 +12,21 @@ CS.Weapons = {
     bulletSpeed: 2400, muzzle: 25, sound: 'm4', shake: 1.1, range: 900,
   },
   2: {
-    id: 'deagle', name: 'Desert Eagle', slot: 2, auto: false,
-    damage: 55, interval: 0.26, mag: 7, reserve: 35, reloadTime: 1.9,
-    spreadBase: 0.004, spreadMove: 0.035, bloomPerShot: 0.05, bloomMax: 0.2, bloomDecay: .22,
-    bulletSpeed: 2600, muzzle: 19, sound: 'deagle', shake: 3.2, range: 1400,
+    id: 'pump', name: 'Pump shotgun', slot: 2, auto: false, pellets: 8,
+    damage: 18, interval: .82, mag: 6, reserve: 30, reloadTime: 2.4,
+    spreadBase: .086, spreadMove: .042, bloomPerShot: .04, bloomMax: .08, bloomDecay: .14,
+    bulletSpeed: 1850, muzzle: 26, sound: 'pump', shake: 3.6, range: 490,
   },
   3: {
-    id: 'knife', name: 'Knife', slot: 3, melee: true, auto: true,
-    damage: 50, backstab: 100, interval: 0.45, range: 52, arc: 1.1,
-    sound: 'knife', shake: 0.6,
+    id: 'sniper', name: 'Bolt rifle', slot: 3, auto: false, focusTime: .55,
+    damage: 120, interval: 1.35, mag: 5, reserve: 20, reloadTime: 2.8,
+    spreadBase: .19, spreadMove: .085, bloomPerShot: .035, bloomMax: .035, bloomDecay: .12,
+    bulletSpeed: 3700, muzzle: 30, sound: 'sniper', shake: 4.2, range: 1450,
   },
 };
+
+CS.freshLoadouts = () => Object.fromEntries(Object.values(CS.Weapons).map(w =>
+  [w.slot,{ammo:w.mag,reserve:w.reserve}]));
 
 CS.BOT_RIFLE = {
   damage: 9, interval: 0.14, mag: 30, reloadTime: 1.8,

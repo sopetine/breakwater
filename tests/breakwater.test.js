@@ -119,3 +119,47 @@ test('a patrolling bot turns into a reversal and brakes on approach', () => {
   for (let i=0;i<4;i++) scene.updateBot(bot,.05);
   assert.ok(velocity.x < 0 && velocity.x > -65);
 });
+
+test('pump fires one shell with independent pellets and enforces cycling time', () => {
+  const s = new CS.MainScene();
+  const gun = CS.Weapons[2];
+  assert.equal(gun.id,'pump');
+  s.player={alive:true,weaponSlot:2,ammo:gun.mag,x:150,y:250,angle:0,fireCd:0,bloom:0,
+    sprite:{body:{velocity:{x:0,y:0}}},speed:235};
+  CS.Input={mouse:{x:350,y:250},keys:{}};
+  CS.SFX={shot(){}};
+  s.bots=[]; s.flashes=[]; s.particles=[]; s.bullets=[];
+  s.tryFire(); s.tryFire();
+  assert.equal(s.player.ammo,gun.mag-1);
+  assert.equal(s.bullets.length,8);
+  assert.equal(s.flashes.length,1);
+  assert.ok(s.bullets.every(b=>b.maxDist>0 && b.damage===gun.damage));
+});
+
+test('sniper hold tightens aim, movement penalizes it, and release fires once', () => {
+  const s = new CS.MainScene(), rifle=CS.Weapons[3];
+  assert.equal(rifle.id,'sniper');
+  CS.Input={mouse:{x:350,y:250}};
+  const velocity={x:0,y:0};
+  const a=s.player={x:100,y:250,weaponSlot:3,alive:true,ammo:5,fireCd:0,speed:235,bloom:0,sprite:{body:{velocity}}};
+  s.state='playing';
+  const hip=s.currentSpread();
+  s.beginScope(a);
+  s.updateFocus(a,.6);
+  const still=s.currentSpread();
+  assert.equal(CS.walkSpeed(a,false),a.speed*.35);
+  assert.ok(still<.004 && hip>.12);
+  velocity.x=70;
+  assert.ok(s.currentSpread()>still*5);
+  velocity.x=0;
+  let shots=0;
+  s.tryFire=()=>{assert.equal(s.currentSpread(),still); shots++;};
+  s.endScope(a,true);
+  s.endScope(a,true);
+  assert.equal(shots,1);
+  assert.equal(s.currentSpread(),hip);
+  assert.equal(CS.walkSpeed(a,false),a.speed);
+  s.beginScope(a);
+  s.endScope(a,false);
+  assert.equal(shots,1);
+});

@@ -120,3 +120,23 @@ small {font-size:10px;display:block;color:var(--phosphor-dim)}
   .primary {min-height:44px}
 }
 button:disabled {opacity:.5;cursor:wait}
+
+/* Local film texture sits below controls and the HUD. */
+#game-wrap::after,#start-screen::before {
+  content:''; position:fixed; inset:-52px; pointer-events:none;
+  background:var(--grain,none) repeat; background-size:var(--grain-size);
+  opacity:var(--grain-strength,0); animation:grainShift .7s steps(4) infinite;
+}
+#game-wrap::after {z-index:6}
+.menu {position:relative}
+#grain-value {float:right;color:var(--amber)}
+@keyframes grainShift {
+  0% {transform:translate(0,0)}
+  25% {transform:translate(-37px,21px)}
+  50% {transform:translate(23px,-43px)}
+  75% {transform:translate(-11px,-17px)}
+  100% {transform:translate(31px,29px)}
+}
+@media (prefers-reduced-motion:reduce) {
+  #game-wrap::after,#start-screen::before {animation:none}
+}

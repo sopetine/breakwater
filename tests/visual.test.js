@@ -42,15 +42,16 @@ test('day/night setting applies explicit lighting and vision parameters', () => 
   }
 });
 
-test('multiplayer snapshots carry the day/night mode', () => {
+test('multiplayer snapshots preserve weapon effects without local light polygons', () => {
   const scene = new CS.MainScene();
   scene.player = {
     id: 1, team: 'blue', name: 'YOU', x: 0, y: 0, angle: 0,
     hp: 100, maxHp: 100, alive: true, weaponSlot: 1, ammo: 30, reserve: 120,
   };
   scene.bots = [];
-  scene.bullets = [];
-  scene.flashes = [];
+  scene.bullets = [{x:60,y:30,px:40,py:30,weapon:'pump'}];
+  scene.flashes = [{x:40,y:30,weapon:'pump',t:.08,max:.11,poly:[{x:40,y:30}]}];
+  scene.impactFlashes = [{x:75,y:30,t:.04,max:.07,r:30}];
   scene.grenadeList = []; scene.blasts = [];
   scene.mapId = 'quay';
   scene.mapMult = 1;
@@ -60,7 +61,12 @@ test('multiplayer snapshots carry the day/night mode', () => {
   const previous = CS.Settings.timeOfDay;
   try {
     CS.Settings.timeOfDay = 'day';
-    assert.equal(scene.makeSnapshot().timeOfDay, 'day');
+    const snap = scene.makeSnapshot();
+    assert.equal(snap.timeOfDay, 'day');
+    assert.equal(snap.bullets[0].weapon,'pump');
+    assert.equal(snap.flashes[0].weapon,'pump');
+    assert.ok(!('poly' in snap.flashes[0]));
+    assert.deepEqual(snap.impacts,scene.impactFlashes);
   } finally {
     CS.Settings.timeOfDay = previous;
   }
@@ -90,7 +96,7 @@ test('Dust2 2x2 starts large with maximum night darkness', () => {
   assert.deepEqual([CS.WORLD_W,CS.WORLD_H], [3200,4672]);
 });
 
-test('firing keeps cover and the blind side hidden while allies can see around them', () => {
+test('allies can see around cover outside the player’s direct sight', () => {
   CS.setMap('quay', 2);
   const {x,y} = CS.PLAYER_SPAWN;
   const scene = new CS.MainScene();
@@ -98,7 +104,6 @@ test('firing keeps cover and the blind side hidden while allies can see around t
   scene.vis.compute(x,y,0);
   scene.allyPolys = [];
   assert.ok(scene.pointVisible(x+180,y));
-  scene.muzzleIllum = .14;
   assert.ok(!scene.pointVisible(x-160,y));
   assert.ok(!scene.pointVisible(x+800,y));
   const ally = new CS.Visibility();
@@ -149,17 +154,39 @@ test('side sight narrows symmetrically while rear and forward ranges stay fixed'
 test('bot footsteps follow travel, hold between physics ticks and settle at rest', () => {
   const sprite = {texture:{key:'soldier_blue_m4'},setTexture(key){this.texture.key=key;}};
   const bot = {x:0,y:0,angle:0,phase:0,team:'blue',sprite};
-  const tick = () => CS.Sprites.stepBot(bot,1/120);
+  const tick = () => CS.Sprites.stepActor(bot,1/120,0);
   tick();
   bot.x += 14;
   tick();
   tick();
-  assert.equal(sprite.texture.key,'soldier_blue_walk_3');
+  assert.equal(sprite.texture.key,'soldier_blue_m4_walk_3');
   bot.y += 7;
   tick();
-  assert.equal(sprite.texture.key,'soldier_blue_strafe_2');
+  assert.equal(sprite.texture.key,'soldier_blue_m4_strafe_2');
   for (let i=0;i<8;i++) tick();
   assert.equal(sprite.texture.key,'soldier_blue_m4');
+});
+
+test('changing weapons between physics ticks does not reuse the old gait or pump the new gun', () => {
+  const sprite={texture:{key:''},setTexture(key){this.texture.key=key;}};
+  const actor={x:0,y:0,angle:0,phase:0,team:'blue',sprite,weaponSlot:1};
+  const tick=()=>CS.Sprites.stepActor(actor,1/120,0);
+  tick();
+  actor.x+=14;
+  tick();
+  actor.weaponSlot=2;
+  tick();
+  assert.equal(sprite.texture.key,'soldier_blue_pump');
+  actor.fireCd=.245;
+  tick();
+  assert.equal(sprite.texture.key,'soldier_blue_pump');
+  actor.kick=.15;
+  tick();
+  assert.equal(sprite.texture.key,'soldier_blue_pump_kick');
+  actor.kick=0;
+  actor.fireCd=.45;
+  tick();
+  assert.equal(sprite.texture.key,'soldier_blue_pump_rack');
 });
 
 test('a weapon can be visible past a corner while the enemy center stays hidden', () => {

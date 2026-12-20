@@ -25,6 +25,40 @@ window.addEventListener('DOMContentLoaded', () => {
   const stage = document.getElementById('stage');
   const input = CS.Input;
 
+  // Reuse one monochrome tile. Classic matches the original 128px grain.
+  const tile = document.createElement('canvas');
+  tile.width = tile.height = 128;
+  const ctx = tile.getContext('2d'), pixels = ctx.createImageData(128,128);
+  for (let i=0; i<pixels.data.length; i+=4) {
+    pixels.data.fill(Math.random()*255,i,i+3);
+    pixels.data[i+3] = 255;
+  }
+  ctx.putImageData(pixels,0,0);
+  const texture = 'url(' + tile.toDataURL() + ')';
+  const type = document.getElementById('grain-type');
+  const strength = document.getElementById('grain-strength');
+  const sizes = {fine:84,classic:128,coarse:260,off:128};
+  try {
+    const saved = localStorage.getItem('breakwater.grain');
+    if (saved) {
+      const [name,level] = saved.split(':');
+      if (Object.hasOwn(sizes,name)) type.value = name;
+      if (Number.isFinite(+level)) strength.value = level;
+    }
+  } catch {} // Private browsing can disable storage.
+  function setGrain() {
+    const style = document.documentElement.style;
+    strength.disabled = type.value === 'off';
+    const level = strength.disabled ? 0 : +strength.value;
+    style.setProperty('--grain',level ? texture : 'none');
+    style.setProperty('--grain-size',sizes[type.value]+'px');
+    style.setProperty('--grain-strength',level/100);
+    document.getElementById('grain-value').value = level+'%';
+    try { localStorage.setItem('breakwater.grain',type.value+':'+strength.value); } catch {}
+  }
+  type.onchange = strength.oninput = setGrain;
+  setGrain();
+
   // ---- resize: keep a fixed game viewport and scale it to the window ----
   function resize() {
     const scale = Math.min(window.innerWidth / CS.VIEW_W, window.innerHeight / CS.VIEW_H);
@@ -64,13 +98,20 @@ window.addEventListener('DOMContentLoaded', () => {
     aimId = e.pointerId;
     game.canvas.setPointerCapture(aimId);
     updateMouse(e);
-    if (e.button === 0) input.mouse.down = input.mouse.justDown = true;
+    if (e.button === 0) {
+      if (CS.scene.player.weaponSlot === 3) CS.scene.beginScope();
+      else input.mouse.down = input.mouse.justDown = true;
+    }
     if (e.button === 2) CS.scene.beginGrenadeTarget();
   });
   function release(e) {
     if (e.pointerId !== aimId) return;
     aimId = null;
     input.mouse.down = false;
+    if (CS.scene?.player.scoping) {
+      if (e.type === 'pointerup') updateMouse(e);
+      CS.scene.endScope(CS.scene.player,e.type === 'pointerup' && e.button === 0);
+    }
     if (e.type === 'pointerup' && e.button === 2) CS.scene.releaseGrenade();
     else if (CS.scene) CS.scene.targeting = false;
   }
@@ -125,7 +166,11 @@ window.addEventListener('DOMContentLoaded', () => {
     if (e.code === 'KeyT') CS.scene.toggleDayNight();
   });
   window.addEventListener('keyup', e => { input.keys[e.code] = false; });
-  window.addEventListener('blur', () => { input.keys = {}; input.mouse.down = false; });
+  window.addEventListener('blur', () => {
+    input.keys = {}; input.mouse.down = input.mouse.justDown = false;
+    aimId = null;
+    CS.scene?.endScope();
+  });
 
   // ---- UI buttons ----
   function readSettings() {

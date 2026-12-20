@@ -57,7 +57,14 @@ CS.SFX = (() => {
     if (!actx) return;
     const t = actx.currentTime;
     const dest = out(pan, vol);
-    if (kind === 'deagle') {
+    if (kind === 'sniper') {
+      noise(dest,t,.055,.48,'highpass',5600,1800);
+      tone(dest,t,'sine',145,36,.28,.55);
+      noise(dest,t+.045,.52,.25,'lowpass',2600,140);
+      noise(dest,t+.44,.08,.13,'bandpass',3300,1500);
+    } else if (kind === 'pump') {
+      noise(dest,t+.32,.09,.21,'bandpass',2500,850);
+      noise(dest,t+.48,.065,.23,'bandpass',1100,3400);
       noise(dest, t, 0.22, 0.5, 'lowpass', 3200, 300);
       tone(dest, t, 'sine', 160, 45, 0.18, 0.5);
       noise(dest, t, 0.05, 0.3, 'highpass', 4000, 2000);
@@ -78,13 +85,6 @@ CS.SFX = (() => {
     noise(dest, t, 0.04, 0.25, 'bandpass', 2400, 1200);
     noise(dest, t + 0.12, 0.05, 0.3, 'bandpass', 1800, 900);
     tone(dest, t + 0.12, 'square', 500, 300, 0.05, 0.05);
-  }
-
-  function knife() {
-    if (!actx) return;
-    const t = actx.currentTime;
-    const dest = out(0, 0.6);
-    noise(dest, t, 0.14, 0.3, 'bandpass', 3000, 700);
   }
 
   function hitmarker() {
@@ -164,5 +164,5 @@ CS.SFX = (() => {
     distantTimer = setTimeout(schedule, 3000 + Math.random() * 4000);
   }
 
-  return { init, shot, reload, knife, hitmarker, hurt, death, footstep, click, explosion, throwWhoosh, ambientStart };
+  return { init, shot, reload, hitmarker, hurt, death, footstep, click, explosion, throwWhoosh, ambientStart };
 })();
