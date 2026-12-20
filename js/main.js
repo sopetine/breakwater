@@ -1,0 +1,187 @@
+/* Breakwater // Boot — Phaser game, DOM input, resize, UI wiring */
+window.CS = window.CS || {};
+
+CS.Input = {
+  keys: {},
+  mouse: { x: 800, y: 500, down: false, justDown: false, clientX: 0, clientY: 0 },
+};
+
+window.addEventListener('DOMContentLoaded', () => {
+  const config = {
+    type: Phaser.CANVAS,
+    width: CS.VIEW_W,
+    height: CS.VIEW_H,
+    parent: 'stage',
+    backgroundColor: '#1a140e',
+    render: { antialias: false, roundPixels: true, pixelArt: true },
+    physics: { default: 'arcade', arcade: { gravity: { x: 0, y: 0 }, debug: false } },
+    scene: [CS.MainScene],
+    audio: { noAudio: true },
+  };
+  const game = new Phaser.Game(config);
+  CS.game = game;
+  game.canvas.id = 'game-canvas';
+
+  const stage = document.getElementById('stage');
+  const input = CS.Input;
+
+  // ---- resize: keep a fixed game viewport and scale it to the window ----
+  function resize() {
+    const scale = Math.min(window.innerWidth / CS.VIEW_W, window.innerHeight / CS.VIEW_H);
+    input.pxPerUnit = scale;
+    stage.style.width = CS.VIEW_W * scale + 'px';
+    stage.style.height = CS.VIEW_H * scale + 'px';
+    updateMouseWorld();
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  // ---- mouse: convert screen coordinates through the current camera ----
+  function updateMouseWorld() {
+    const rect = game.canvas.getBoundingClientRect();
+    const cam = CS.scene && CS.scene.cameras ? CS.scene.cameras.main : null;
+    const zoom = cam ? cam.zoom : 1;
+    input.mouse.x = (cam ? cam.scrollX : 0) + (input.mouse.clientX - rect.left) / rect.width * CS.VIEW_W / zoom;
+    input.mouse.y = (cam ? cam.scrollY : 0) + (input.mouse.clientY - rect.top) / rect.height * CS.VIEW_H / zoom;
+  }
+  CS.updateMouseWorld = updateMouseWorld;
+  input.mouse.clientX = window.innerWidth / 2;
+  input.mouse.clientY = window.innerHeight / 2;
+  updateMouseWorld();
+
+  function updateMouse(e) {
+    input.mouse.clientX = e.clientX;
+    input.mouse.clientY = e.clientY;
+    updateMouseWorld();
+  }
+  let aimId = null, moveId = null;
+  game.canvas.addEventListener('pointermove', e => {
+    if (e.pointerType === 'mouse' || aimId === e.pointerId) updateMouse(e);
+  });
+  game.canvas.addEventListener('pointerdown', e => {
+    if (aimId !== null || CS.scene?.state !== 'playing') return;
+    e.preventDefault();
+    aimId = e.pointerId;
+    game.canvas.setPointerCapture(aimId);
+    updateMouse(e);
+    if (e.button === 0) input.mouse.down = input.mouse.justDown = true;
+    if (e.button === 2) CS.scene.beginGrenadeTarget();
+  });
+  function release(e) {
+    if (e.pointerId !== aimId) return;
+    aimId = null;
+    input.mouse.down = false;
+    if (e.type === 'pointerup' && e.button === 2) CS.scene.releaseGrenade();
+    else if (CS.scene) CS.scene.targeting = false;
+  }
+  for (const type of ['pointerup','pointercancel','lostpointercapture']) game.canvas.addEventListener(type, release);
+  stage.addEventListener('contextmenu', e => e.preventDefault());
+
+  const stick = document.getElementById('stick');
+  function move(e) {
+    if (e.pointerId !== moveId) return;
+    const r = stick.getBoundingClientRect();
+    const x = e.clientX - r.left - r.width/2, y = e.clientY - r.top - r.height/2;
+    const scale = Math.min(1, 34/(Math.hypot(x,y)||1));
+    stick.firstElementChild.style.transform = 'translate('+x*scale+'px,'+y*scale+'px)';
+    input.keys.KeyD = x*scale > 12; input.keys.KeyA = x*scale < -12;
+    input.keys.KeyW = y*scale < -12; input.keys.KeyS = y*scale > 12;
+  }
+  stick.onpointerdown = e => {
+    if (moveId !== null) return;
+    moveId = e.pointerId;
+    stick.setPointerCapture(moveId);
+    move(e);
+  };
+  stick.onpointermove = move;
+  stick.onlostpointercapture = e => {
+    if (moveId !== e.pointerId) return;
+    moveId = null;
+    stick.firstElementChild.style.transform = '';
+    input.keys.KeyD = input.keys.KeyA = input.keys.KeyW = input.keys.KeyS = false;
+  };
+  document.getElementById('swap').onclick = () => CS.scene.switchWeapon(CS.scene.player.weaponSlot%3+1);
+  document.getElementById('reload').onclick = () => CS.scene.tryReload();
+  document.getElementById('frag').onclick = () => CS.scene.quickGrenade();
+  document.getElementById('time').onclick = () => CS.scene.toggleDayNight();
+  document.getElementById('hold').onclick = () => CS.scene.togglePause();
+  document.getElementById('walk').onclick = e => {
+    input.keys.ShiftLeft = !input.keys.ShiftLeft;
+    e.currentTarget.setAttribute('aria-pressed', String(input.keys.ShiftLeft));
+  };
+
+  // ---- keyboard ----
+  window.addEventListener('keydown', e => {
+    if (!document.body.classList.contains('deployed')) return;
+    input.keys[e.code] = true;
+    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault();
+    if (e.repeat || !CS.scene) return;
+    if (e.code === 'KeyR') CS.scene.tryReload();
+    if (e.code === 'KeyG') CS.scene.quickGrenade();
+    if (e.code === 'Escape') CS.scene.togglePause();
+    if (e.code === 'Digit1' || e.code === 'Numpad1') CS.scene.switchWeapon(1);
+    if (e.code === 'Digit2' || e.code === 'Numpad2') CS.scene.switchWeapon(2);
+    if (e.code === 'Digit3' || e.code === 'Numpad3') CS.scene.switchWeapon(3);
+    if (e.code === 'KeyT') CS.scene.toggleDayNight();
+  });
+  window.addEventListener('keyup', e => { input.keys[e.code] = false; });
+  window.addEventListener('blur', () => { input.keys = {}; input.mouse.down = false; });
+
+  // ---- UI buttons ----
+  function readSettings() {
+    CS.Settings.blueBots = Math.max(0, Math.min(5, parseInt(document.getElementById('set-blue').value) || 0));
+    CS.Settings.redBots = Math.max(0, Math.min(7, parseInt(document.getElementById('set-red').value) || 0));
+    CS.Settings.difficulty = document.getElementById('set-diff').value;
+    CS.Settings.mode = document.getElementById('set-mode').value;
+    CS.Settings.map = document.getElementById('set-map-choice').value;
+    CS.Settings.mapSize = document.getElementById('set-map').value;
+    CS.Settings.darkness = parseFloat(document.getElementById('set-dark').value);
+    CS.Settings.timeOfDay = document.getElementById('set-time').value;
+  }
+  document.getElementById('set-dark').addEventListener('input', e => {
+    CS.Settings.darkness = parseFloat(e.target.value);
+    if (CS.scene) CS.scene.applyDayParams();
+  });
+  document.getElementById('set-time').addEventListener('change', e => {
+    if (CS.scene) CS.scene.setTimeOfDay(e.target.value);
+    else CS.Settings.timeOfDay = e.target.value;
+  });
+  const mode = document.getElementById('set-mode');
+  mode.onchange = () => {
+    document.getElementById('mp').classList.toggle('hidden',mode.value !== 'multiplayer');
+    if (mode.value === 'single') CS.Net.close();
+  };
+  document.getElementById('start-btn').onclick = () => {
+    readSettings();
+    if (CS.Settings.mode === 'multiplayer' && CS.Net.role !== 'host') {
+      CS.Net.host();
+      return;
+    }
+    CS.requestStart();
+  };
+  function menu() {
+    CS.Net.close();
+    location.replace(location.pathname);
+  }
+  document.getElementById('menu-btn').onclick = menu;
+  document.getElementById('end-settings-btn').onclick = menu;
+  document.getElementById('restart-btn').onclick = CS.requestStart;
+  document.getElementById('mp-host-btn').onclick = () => CS.Net.host();
+  document.getElementById('mp-join-btn').addEventListener('click', () => {
+    const code = document.getElementById('mp-code').value.trim();
+    if (!code) { CS.Net.status('ENTER ROOM CODE'); return; }
+    CS.SFX.init();
+    CS.Net.join(code);
+  });
+  const roomParam = new URLSearchParams(location.search).get('room');
+  if (roomParam) {
+    mode.value = 'multiplayer'; mode.onchange();
+    document.getElementById('mp-code').value = roomParam;
+    CS.Net.status('ROOM ' + roomParam + ' — press Join');
+  }
+  document.getElementById('resume-btn').addEventListener('click', () => CS.scene.togglePause());
+  document.getElementById('pause-restart-btn').addEventListener('click', () => {
+    document.getElementById('pause-screen').classList.add('hidden');
+    CS.requestStart();
+  });
+});

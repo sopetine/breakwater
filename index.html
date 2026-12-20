@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Breakwater · Port Security</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div id="game-wrap"><div id="stage"><canvas id="fx-overlay"></canvas></div></div>
+<div id="hud">
+  <div class="panel vitals"><small id="hp-status">Stable</small><b id="hp-text">100</b><div id="health-bar"><div id="health-fill"></div></div></div>
+  <div class="panel score"><b id="score-blue">0</b><small> / 10 / </small><b id="score-red">0</b><div id="score-progress-fill"></div></div>
+  <div class="panel hostiles"><small>Hostiles</small><b id="bots-text">4</b></div>
+  <div class="panel weapon"><small id="weapon-name">M4A1</small><b id="ammo-text">30 / 120</b><div id="ammo-pips"></div>
+    <div id="weapon-slots"><span class="wslot" data-slot="1">1 M4</span><span class="wslot" data-slot="2">2 Deagle</span><span class="wslot" data-slot="3">3 Knife</span></div>
+    <small id="grenade-info">Frag <span id="grenade-pips"></span></small>
+  </div>
+  <div id="mp-ingame" class="hidden"></div><div id="killfeed"></div>
+  <div id="vignette"></div><div id="kia-note" class="hidden"></div>
+</div>
+<div id="touch">
+  <div id="stick"><i></i></div>
+  <div id="actions">
+    <button id="swap">Swap</button><button id="reload">Load</button><button id="frag">Frag</button>
+    <button id="walk" aria-pressed="false">Walk</button><button id="time">☀</button><button id="hold" aria-label="Pause">Ⅱ</button>
+  </div>
+</div>
+<main class="overlay" id="start-screen">
+ <div class="menu">
+  <header><span class="insignia" aria-hidden="true"></span>Port security <span class="divider"></span> Sector 07</header>
+  <h1>Breakwater</h1>
+  <p class="objective">Team deathmatch <em>/</em> First to 10 kills</p>
+  <div class="grid">
+    <label>Map<select id="set-map-choice"><option value="quay">Cargo quay</option><option value="depot">Depot</option></select></label>
+    <label>Time of day<select id="set-time"><option value="day">Day</option><option value="night">Night</option></select></label>
+    <label>Mode<select id="set-mode"><option value="single">Solo</option><option value="multiplayer">Co-op</option></select></label>
+    <label>Difficulty<select id="set-diff"><option value="easy">Easy</option><option value="normal" selected>Normal</option><option value="hard">Hard</option></select></label>
+  </div>
+  <details id="custom">
+    <summary>Match settings</summary>
+    <div class="grid">
+      <label>Friendly bots<input id="set-blue" type="number" min="0" max="5" value="3"></label>
+      <label>Enemy bots<input id="set-red" type="number" min="0" max="7" value="4"></label>
+      <label>Map size<select id="set-map"><option value="small">Small</option><option value="medium">Medium</option><option value="large">Large</option></select></label>
+      <label>Night darkness<input id="set-dark" type="range" min="0" max="1" value="0.8" step=".01"></label>
+    </div>
+  </details>
+  <div id="mp" class="hidden">
+    <div class="room"><button id="mp-host-btn">Host room</button><input id="mp-code" aria-label="Room code" placeholder="Room code" maxlength="24"><button id="mp-join-btn">Join</button></div>
+    <a id="room-link" class="hidden"></a><div id="mp-status" role="status"></div>
+  </div>
+  <button class="primary" id="start-btn">Deploy <span>⟶</span></button>
+  <details class="help"><summary>Controls</summary>
+    <p><strong>WASD</strong> Move · <strong>Shift</strong> Walk · <strong>Mouse</strong> Aim and fire<br>
+    <strong>1–3</strong> Switch weapon · <strong>R</strong> Reload · <strong>G / Right click</strong> Frag<br>
+    <strong>T</strong> Day or night · <strong>Esc</strong> Pause</p>
+    <p>Touch the left stick to move. Hold anywhere on the map to aim and fire. Tap Walk for stealth.</p>
+    <p>The bright cloud shows likely impacts. Amber means cover blocks your aim.</p>
+  </details>
+ </div>
+</main>
+<section class="overlay hidden" id="end-screen">
+  <h2 id="end-title">Victory</h2><p id="end-stats"></p>
+  <button class="primary" id="restart-btn">Redeploy</button><button id="end-settings-btn">Main menu</button>
+</section>
+<section class="overlay hidden" id="pause-screen">
+  <h2>Paused</h2><button class="primary" id="resume-btn">Resume</button>
+  <button id="pause-restart-btn">Restart</button><button id="menu-btn">Main menu</button>
+</section>
+<script src="vendor/phaser.min.js"></script>
+<script src="vendor/peerjs.min.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/world.js"></script>
+<script src="js/visibility.js"></script>
+<script src="js/sprites.js"></script>
+<script src="js/entities.js"></script>
+<script src="js/port.js"></script>
+<script src="js/scene.js"></script>
+<script src="js/net.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>
