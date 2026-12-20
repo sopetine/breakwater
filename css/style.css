@@ -45,7 +45,12 @@ strong,#room-link {color:var(--amber)}
 .primary {display:flex;align-items:center;justify-content:space-between;width:100%;padding:0 22px;min-height:58px;color:var(--ink);background:var(--amber);border:none;font:900 18px Arial;letter-spacing:2px}
 .primary:hover {background:#ffc883}
 .primary span {font:28px Arial}
-.room {display:grid;gap:6px;grid-template-columns:auto 1fr auto}
+.room,#share-room {display:flex;gap:6px;align-items:center}
+.room button,#share-room button {flex:none}
+#room-link {flex:1;min-width:0}
+.invited #mp-host-btn,.invited .menu>.grid label:not(:has(#set-mode)),.invited #custom label:not(:has(#grain-type,#grain-strength)) {display:none}
+.invited #mp-join-btn {background:var(--amber);color:var(--ink)}
+#mp-ingame {white-space:nowrap}
 #mp {margin-bottom:14px}
 #game-wrap {position:fixed;inset:0;display:grid;place-items:center}
 #stage {position:relative;touch-action:none;cursor:none}
@@ -100,7 +105,8 @@ small {font-size:10px;display:block;color:var(--phosphor-dim)}
   #stick {position:absolute;left:max(19px,env(safe-area-inset-left));bottom:max(19px,env(safe-area-inset-bottom));width:115px;height:115px;display:grid;place-items:center;border-radius:50%}
   #stick i {width:52px;height:52px;border-radius:50%;background:#d6e8f67a;pointer-events:none}
   .weapon {bottom:5px;right:50%;transform:translateX(50%);text-align:center}
-  #weapon-slots,#ammo-pips,#mp-ingame {display:none}
+  #weapon-slots,#ammo-pips {display:none}
+  #mp-ingame {bottom:auto;top:51px;font-size:10px;padding:3px 6px}
 }
 @media(pointer:coarse) and (orientation:portrait) { .weapon {bottom:calc(50% - 31.25vw - 68px)} }
 #start-screen {overflow-x:hidden}

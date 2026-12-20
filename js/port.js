@@ -248,7 +248,7 @@ CS.Port = (() => {
     }
     // Fade within each raycast polygon. Nothing is blurred through a wall.
     fog.globalCompositeOperation = 'destination-out';
-    if (!s.player.scoping) for (const a of s.bots) if (a.team === 'blue' && a.alive && a.vis) reveal(a.vis);
+    if (!s.player.scoping) for (const a of s.bots) if (a.team === s.player.team && a.alive && a.vis) reveal(a.vis);
     // Keep even overlapping teammate views dimmer than direct sight.
     fog.globalCompositeOperation = 'source-over';
     fog.fillStyle = 'rgba(6,14,26,.47)';
@@ -331,7 +331,7 @@ CS.Port = (() => {
     const shade = n > .01 ? n : 0;
     s.sun.setAlpha(.11*shade);
     p.shadow.setAlpha(shade);
-    for (const bot of s.bots) if (bot.team === 'blue') bot.shadow.setAlpha(shade);
+    for (const bot of s.bots) if (bot.team === p.team) bot.shadow.setAlpha(shade);
     ctx.setTransform(1,0,0,1,-sx,-sy);
     ctx.clearRect(sx,sy,W,H);
     ctx.save();
@@ -367,11 +367,11 @@ CS.Port = (() => {
     s.clipVisible(ctx);
     ctx.globalCompositeOperation = 'destination-out';
     for (const actor of s.bots) {
-      if (actor.alive && actor.team === 'blue') glow(ctx,actor.x,actor.y,31,'0,0,0',.69);
+      if (actor.alive && actor.team === p.team) glow(ctx,actor.x,actor.y,31,'0,0,0',.69);
     }
     ctx.globalCompositeOperation = 'source-over';
     for (const actor of s.bots) {
-      if (actor.alive && actor.team === 'red') drawEnemy(s,actor,sx,sy);
+      if (actor.alive && actor.team !== p.team) drawEnemy(s,actor,sx,sy);
     }
     ctx.globalCompositeOperation = 'lighter';
     for (const b of s.blasts) {

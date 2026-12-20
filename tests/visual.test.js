@@ -202,11 +202,12 @@ test('a weapon can be visible past a corner while the enemy center stays hidden'
 
 test('a respawning enemy cannot flash through the mask on a guest screen', () => {
   const scene = new CS.MainScene();
-  const makeSprite = () => ({setVisible(v){ this.visible = v; }});
+  scene.player = {team:'red'};
+  const makeSprite = () => ({setVisible(v){ this.visible = v; },setPosition(){return this;},setRotation(){}});
   for (const team of ['red','blue']) {
     const actor = {team, alive:false, sprite:makeSprite(), shadow:makeSprite()};
     scene.applyNetActor(actor,{alive:true});
-    assert.equal(actor.sprite.visible,team === 'blue');
-    assert.equal(actor.shadow.visible,team === 'blue');
+    assert.equal(actor.sprite.visible,team === 'red');
+    assert.equal(actor.shadow.visible,team === 'red');
   }
 });

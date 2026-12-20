@@ -172,6 +172,10 @@ window.addEventListener('DOMContentLoaded', () => {
     CS.scene?.endScope();
   });
 
+  window.addEventListener('pagehide', () => {
+    if (CS.Net.conn?.open) CS.Net.conn.close({flush:true});
+  });
+
   // ---- UI buttons ----
   function readSettings() {
     CS.Settings.blueBots = Math.max(0, Math.min(5, parseInt(document.getElementById('set-blue').value) || 0));
@@ -192,16 +196,32 @@ window.addEventListener('DOMContentLoaded', () => {
     else CS.Settings.timeOfDay = e.target.value;
   });
   const mode = document.getElementById('set-mode');
-  mode.onchange = () => {
-    document.getElementById('mp').classList.toggle('hidden',mode.value !== 'multiplayer');
-    if (mode.value === 'single') CS.Net.close();
+  const codeInput = document.getElementById('mp-code');
+  const deploy = document.getElementById('start-btn');
+  const host = document.getElementById('mp-host-btn');
+  const join = document.getElementById('mp-join-btn');
+  CS.roomControls = () => {
+    const multi = mode.value === 'multiplayer';
+    const hosting = CS.Net.role === 'host';
+    const invited = multi && !!codeInput.value.trim();
+    document.body.classList.toggle('invited',invited);
+    document.getElementById('mp').classList.toggle('hidden',!multi);
+    deploy.classList.toggle('hidden',multi && !hosting);
+    deploy.disabled = multi && !CS.Net.peer?.open;
+    host.disabled = join.disabled = codeInput.disabled = !!CS.Net.role;
+    host.parentElement.classList.toggle('hidden',hosting);
   };
-  document.getElementById('start-btn').onclick = () => {
+  mode.onchange = () => {
+    if (mode.value === 'single') CS.Net.close();
+    CS.roomControls();
+  };
+  codeInput.oninput = () => {
+    CS.Net.status('');
+    CS.roomControls();
+  };
+  deploy.onclick = () => {
+    if (mode.value === 'multiplayer' && (CS.Net.role !== 'host' || !CS.Net.peer?.open)) return;
     readSettings();
-    if (CS.Settings.mode === 'multiplayer' && CS.Net.role !== 'host') {
-      CS.Net.host();
-      return;
-    }
     CS.requestStart();
   };
   function menu() {
@@ -211,18 +231,35 @@ window.addEventListener('DOMContentLoaded', () => {
   document.getElementById('menu-btn').onclick = menu;
   document.getElementById('end-settings-btn').onclick = menu;
   document.getElementById('restart-btn').onclick = CS.requestStart;
-  document.getElementById('mp-host-btn').onclick = () => CS.Net.host();
-  document.getElementById('mp-join-btn').addEventListener('click', () => {
-    const code = document.getElementById('mp-code').value.trim();
-    if (!code) { CS.Net.status('ENTER ROOM CODE'); return; }
+  host.onclick = () => {
+    if (!codeInput.value.trim()) CS.Net.host();
+  };
+  join.onclick = () => {
+    const value = codeInput.value.trim();
+    const code = (value.match(/[?&]room=([^&#]+)/)?.[1] || value).toLowerCase();
+    if (!/^bw-[a-z0-9]{6}$/.test(code)) { CS.Net.status('Enter a room code or paste the invite link.'); return; }
+    codeInput.value = code;
     CS.SFX.init();
     CS.Net.join(code);
-  });
+  };
   const roomParam = new URLSearchParams(location.search).get('room');
   if (roomParam) {
-    mode.value = 'multiplayer'; mode.onchange();
-    document.getElementById('mp-code').value = roomParam;
-    CS.Net.status('ROOM ' + roomParam + ' — press Join');
+    mode.value = 'multiplayer';
+    codeInput.value = roomParam;
+    CS.Net.status('Join ' + roomParam + ' on Red. The host plays Blue.');
+  }
+  CS.roomControls();
+  for (const id of ['copy-room','pause-copy']) {
+    const button = document.getElementById(id);
+    const label = button.textContent;
+    button.onclick = async () => {
+      const link = document.getElementById('room-link').href;
+      try {
+        await navigator.clipboard.writeText(link);
+        button.textContent = 'Copied';
+        setTimeout(() => { button.textContent = label; },1600);
+      } catch { window.prompt('Copy room link',link); }
+    };
   }
   document.getElementById('resume-btn').addEventListener('click', () => CS.scene.togglePause());
   document.getElementById('pause-restart-btn').addEventListener('click', () => {

@@ -2,7 +2,7 @@
 
 [Play in your browser](https://sopetine.github.io/breakwater/)
 
-A top-down team shooter with two maps, Dust2 2×2 and Cargo Quay. Play solo with bots or bring a second player onto the blue team. First team to ten kills wins.
+A top-down team shooter with two maps, Dust2 2×2 and Cargo Quay. Play solo with bots or invite a friend to the opposing team. First team to ten kills wins.
 
 ![Breakwater harbor](assets/harbor.webp)
 
@@ -41,9 +41,15 @@ With the sniper equipped, you keep normal vision until you aim. A quick tap has 
 | Day or night | T | Sun button |
 | Pause | Esc | Pause button |
 
-For co-op, choose **Co-op → Host room**, share the displayed URL, then press **Deploy**. The other player opens the link and selects **Join**. The host runs the match and controls restarts. Both players can pause.
+### Versus
 
-Solo play uses local assets. Co-op uses PeerJS public signaling and a WebRTC data channel. A room link is intended for a trusted friend. If a connection times out, try Join again. Some networks block peer connections.
+1. The host chooses **Versus → Host room** and presses **Deploy** to play Blue. Set both bot counts to zero before deploying for a one-on-one match.
+2. Use **Copy link** in the lobby or **Pause → Copy room link** during play. The host’s address bar also contains the invite link. Keep the host tab open.
+3. Your friend opens that link and selects **Join** to play Red. They can also paste the link or room code in Versus. Both screens show the same room code.
+
+Joining before deployment waits for the host. Joining later uses the current map, score and pause state. Each side shares sight only with its own teammates. Both players can pause. The host controls restarts.
+
+Solo play uses local assets. Versus uses PeerJS public signaling and a WebRTC data channel. A room link is intended for a trusted friend. If a connection times out, try Join again. Some networks block peer connections.
 
 ## Local development
 

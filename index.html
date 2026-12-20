@@ -36,7 +36,7 @@
     <label class="level">Map<select id="set-level"><option value="dust">Dust2 2×2</option><option value="quay">Cargo Quay</option></select></label>
     <label>Map size<select id="set-map"><option value="small">Small</option><option value="medium">Medium</option><option value="large" selected>Large</option></select></label>
     <label>Time of day<select id="set-time"><option value="day">Day</option><option value="night">Night</option></select></label>
-    <label>Mode<select id="set-mode"><option value="single">Solo</option><option value="multiplayer">Co-op</option></select></label>
+    <label>Mode<select id="set-mode"><option value="single">Solo</option><option value="multiplayer">Versus</option></select></label>
     <label>Difficulty<select id="set-diff"><option value="easy">Easy</option><option value="normal" selected>Normal</option><option value="hard">Hard</option></select></label>
   </div>
   <details id="custom">
@@ -50,8 +50,8 @@
     </div>
   </details>
   <div id="mp" class="hidden">
-    <div class="room"><button id="mp-host-btn">Host room</button><input id="mp-code" aria-label="Room code" placeholder="Room code" maxlength="24"><button id="mp-join-btn">Join</button></div>
-    <a id="room-link" class="hidden"></a><div id="mp-status" role="status"></div>
+    <div class="room"><button id="mp-host-btn">Host room</button><input id="mp-code" aria-label="Room code" placeholder="Room code or link" autocomplete="off"><button id="mp-join-btn">Join</button></div>
+    <div id="share-room" class="hidden"><a id="room-link" target="_blank" rel="noopener"></a><button id="copy-room">Copy link</button></div><div id="mp-status" role="status"></div>
   </div>
   <button class="primary" id="start-btn">Deploy <span>⟶</span></button>
   <details class="help"><summary>Controls</summary>
@@ -71,6 +71,7 @@
 </section>
 <section class="overlay hidden" id="pause-screen">
   <h2>Paused</h2><button class="primary" id="resume-btn">Resume</button>
+  <button id="pause-copy" class="hidden">Copy room link</button>
   <button id="pause-restart-btn">Restart</button><button id="menu-btn">Main menu</button>
 </section>
 <script src="vendor/phaser.min.js"></script>

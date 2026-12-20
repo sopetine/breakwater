@@ -158,13 +158,13 @@ CS.MainScene = class extends Phaser.Scene {
     p.invuln = 2; p.respawnT = 0; p.grenades = 2;
     p.loadouts = CS.freshLoadouts();
     this.applyLoadout(p);
-    p.sprite.setTexture('soldier_blue_m4');
+    p.team = this.netRole === 'guest' ? 'red' : 'blue';
+    p.sprite.setTexture(`soldier_${p.team}_m4`);
     p.sprite.setVisible(true); p.shadow.setVisible(true);
 
     for (const b of this.bots) {
       if (b.collider) b.collider.destroy();
       b.sprite.destroy(); b.shadow.destroy();
-      if (b.aura) b.aura.destroy();
     }
     this.bots = [];
     this.visInstances = [this.vis];
@@ -250,6 +250,10 @@ CS.MainScene = class extends Phaser.Scene {
     document.getElementById('pause-screen').classList.add('hidden');
     document.body.classList.add('deployed');
     document.getElementById('start-screen').classList.add('hidden');
+    if (this.netRole === 'guest' && CS.Net.pendingSnapshot) {
+      this.applySnapshot(CS.Net.pendingSnapshot);
+      CS.Net.pendingSnapshot = null;
+    }
   }
 
   endGame(won) {
@@ -284,7 +288,7 @@ CS.MainScene = class extends Phaser.Scene {
     p.reloading = false;
     p.fireCd = Math.max(p.fireCd, 0.25);
     this.applyLoadout(p);
-    p.sprite.setTexture(`soldier_blue_${CS.Weapons[slot].id}`);
+    p.sprite.setTexture(`soldier_${p.team}_${CS.Weapons[slot].id}`);
     CS.SFX.click();
     this.updateHUD();
   }
@@ -365,7 +369,7 @@ CS.MainScene = class extends Phaser.Scene {
       this.bullets.push({
         x: mx, y: my, px: mx, py: my,
         vx: bdx / blen * w.bulletSpeed, vy: bdy / blen * w.bulletSpeed,
-        weapon: w.id, team: 'blue', damage: w.damage, life: 1.6, owner: p,
+        weapon: w.id, team: p.team, damage: w.damage, life: 1.6, owner: p,
         maxDist: blen, traveled: 0,
         aimX: aim.tx, aimY: aim.ty, disp: aim.disp,
       });
@@ -373,7 +377,7 @@ CS.MainScene = class extends Phaser.Scene {
     p.ammo--; p.fireCd = w.interval;
     p.bloom = Math.min(w.bloomMax, p.bloom + w.bloomPerShot);
     p.kick = .15;
-    this.flashes.push({ x: mx, y: my, angle: aim.baseAngle, t: .11, max: .11, team: 'blue', weapon:w.id });
+    this.flashes.push({ x: mx, y: my, angle: aim.baseAngle, t: .11, max: .11, team: p.team, weapon:w.id });
     for (let i = 0; i < 3; i++) {
       this.particles.push({ type: 'smoke', x: mx, y: my, vx: Math.cos(p.angle) * (40 + Math.random() * 60) + (Math.random() - 0.5) * 30, vy: Math.sin(p.angle) * (40 + Math.random() * 60) + (Math.random() - 0.5) * 30, life: 0.4, maxLife: 0.4, size: 3 + Math.random() * 4, friction: 0.9 });
     }
@@ -389,7 +393,7 @@ CS.MainScene = class extends Phaser.Scene {
     if (p === this.player) this.addTrauma(w.shake * 0.05);
     const keys = p === this.player ? CS.Input.keys : this.remoteInput?.keys;
     const stealth = keys?.ShiftLeft || keys?.ShiftRight;
-    this.alertBots(p.x, p.y, stealth ? 260 : 650, 'red');
+    this.alertBots(p.x, p.y, stealth ? 260 : 650, p.team === 'blue' ? 'red' : 'blue');
   }
 
   alertBots(x, y, radius, forTeam = null) {
@@ -465,7 +469,9 @@ CS.MainScene = class extends Phaser.Scene {
   }
 
   explode(x, y, ownerId) {
-    const owner = this.player.id === ownerId ? this.player : this.guestActor;
+    const owner = this.player.id === ownerId ? this.player :
+      this.guestActor?.id === ownerId ? this.guestActor : null;
+    const team = ownerId === this.player.id ? 'blue' : 'red';
     const R = 95;
     this.blasts.push({ x, y, t: 0.35, max: 0.35 });
     // smoke + sparks
@@ -478,16 +484,14 @@ CS.MainScene = class extends Phaser.Scene {
       this.particles.push({ type: 'spark', x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 0.3, maxLife: 0.3, size: 2, friction: 0.88, color: 0xffd970 });
     }
     this.addDecal('scorch', x, y, 5, 1.3, 0.85);
-    // AoE damage (no friendly fire)
-    for (const bot of this.bots) {
-      if (!bot.alive || bot.team !== 'red') continue;
-      const d = Math.hypot(bot.x - x, bot.y - y);
-      if (d < R && !CS.segmentBlocked(x,y,bot.x,bot.y)) this.damageEntity(bot, 150 * (1 - d / R) + 25, 'blue', owner);
-    }
-    const p = owner;
-    if (p?.alive) {
-      const d = Math.hypot(p.x - x, p.y - y);
-      if (d < R && !CS.segmentBlocked(x,y,p.x,p.y)) this.damageEntity(p, 110 * (1 - d / R), 'red', null, null, null, Math.atan2(y - p.y, x - p.x));
+    // Only the thrower takes friendly blast damage.
+    for (const actor of [this.player,...this.bots]) {
+      if (!actor.alive || (actor.team === team && actor !== owner)) continue;
+      const d = Math.hypot(actor.x - x, actor.y - y);
+      if (d >= R || CS.segmentBlocked(x,y,actor.x,actor.y)) continue;
+      const damage = actor === owner ? 110 * (1 - d/R) : 150 * (1 - d/R) + 25;
+      this.damageEntity(actor,damage,team,actor === owner ? null : owner,x,y,
+        actor === this.player ? Math.atan2(y-actor.y,x-actor.x) : null);
     }
     this.addTrauma(0.85);
     CS.SFX.explosion((x - CS.WORLD_W / 2) / (CS.WORLD_W / 2));
@@ -657,23 +661,13 @@ CS.MainScene = class extends Phaser.Scene {
   }
 
   // ================= MULTIPLAYER (host authoritative) =================
-  addHumanAura(a) {
-    if (a.aura) return;
-    a.aura = this.add.image(a.x, a.y, 'glow').setDepth(24)
-      .setBlendMode(Phaser.BlendModes.ADD).setTint(0x9fd8ff).setScale(1.15).setAlpha(0.42);
-  }
-
   onGuestJoined() {
     if (this.netRole !== 'host' || this.guestActor) return;
-    const sp = this.pickInitialSpawn('blue', [this.player,...this.bots].map(a => [a.x,a.y]), 2);
-    const bot = CS.makeActor(this, { x: sp[0], y: sp[1], team: 'blue', name: 'GUEST', speed: 235, human: true });
+    const sp = this.pickInitialSpawn('red', [this.player,...this.bots].map(a => [a.x,a.y]), 3);
+    const bot = CS.makeActor(this, { x: sp[0], y: sp[1], team: 'red', name: 'GUEST', speed: 235, human: true });
     bot.collider = this.physics.add.collider(bot.sprite, this.wallBodies);
     bot.remote = true; bot.grenades = 2; bot.invuln = 2;
-    this.addHumanAura(bot);
-    bot.dmgMult = 1;
     bot.loadouts = CS.freshLoadouts();
-    bot.vis = new CS.Visibility(); bot.vis.rays = 100;
-    this.visInstances.push(bot.vis);
     this.bots.push(bot);
     this.guestActor = bot;
     this.remoteInput = null;
@@ -684,9 +678,7 @@ CS.MainScene = class extends Phaser.Scene {
     const b = this.guestActor;
     b.collider.destroy();
     b.sprite.destroy(); b.shadow.destroy();
-    if (b.aura) b.aura.destroy();
-    const vi = this.visInstances.indexOf(b.vis);
-    if (vi >= 0) this.visInstances.splice(vi, 1);
+    b.alive = false;
     this.bots.splice(this.bots.indexOf(b), 1);
     this.guestActor = null;
     this.remoteInput = null;
@@ -742,8 +734,8 @@ CS.MainScene = class extends Phaser.Scene {
 
     const stealth = keys.ShiftLeft || keys.ShiftRight;
     const spd = CS.walkSpeed(a, stealth);
-    let dx = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0);
-    let dy = (keys.KeyS ? 1 : 0) - (keys.KeyW ? 1 : 0);
+    let dx = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0);
+    let dy = (keys.KeyS || keys.ArrowDown ? 1 : 0) - (keys.KeyW || keys.ArrowUp ? 1 : 0);
     const len = Math.hypot(dx, dy);
     if (len > 0) { dx /= len; dy /= len; }
     a.sprite.setVelocity(dx * spd, dy * spd);
@@ -783,7 +775,7 @@ CS.MainScene = class extends Phaser.Scene {
     if (this.inputT <= 0 && CS.Net.conn && CS.Net.conn.open) {
       this.inputT = 1 / 30;
       const keys = {};
-      for (const k of ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ShiftLeft', 'ShiftRight', 'KeyR']) if (input.keys[k]) keys[k] = true;
+      for (const k of ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ShiftLeft', 'ShiftRight', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']) if (input.keys[k]) keys[k] = true;
       CS.Net.sendInput({ kind: 'in', keys, mouse: { x: input.mouse.x, y: input.mouse.y }, fire: input.mouse.down });
     }
     input.mouse.justDown = false;
@@ -802,21 +794,6 @@ CS.MainScene = class extends Phaser.Scene {
       this.applyDayParams();
       const timeSelect = document.getElementById('set-time');
       if (timeSelect) timeSelect.value = s.timeOfDay;
-    }
-    // map and size follow the host
-    const nextMap = CS.MAPS[s.map] ? s.map : 'quay';
-    const nextMult = Object.values(CS.MAP_SCALES).includes(s.mapMult) ? s.mapMult : 1;
-    if (nextMap !== this.mapId || nextMult !== this.mapMult) {
-      CS.Settings.map = nextMap;
-      CS.Settings.mapSize = Object.keys(CS.MAP_SCALES).find(k => CS.MAP_SCALES[k] === nextMult) || 'small';
-      document.getElementById('set-level').value = nextMap;
-      const sizeSelect = document.getElementById('set-map');
-      if (sizeSelect) sizeSelect.value = CS.Settings.mapSize;
-      CS.pendingMap = nextMap;
-      CS.pendingMapMult = nextMult;
-      CS.pendingStart = false;
-      this.scene.restart();
-      return;
     }
     if (this.player.sprite.body) this.player.sprite.body.enable = false;
     this.scoreBlue = s.scoreBlue; this.scoreRed = s.scoreRed;
@@ -838,15 +815,12 @@ CS.MainScene = class extends Phaser.Scene {
       if (!actor) {
         actor = CS.makeActor(this, { x: d.x, y: d.y, team: d.team, name: d.name, speed: 150, human: !!d.human });
         actor.sprite.body.enable = false;
-        if (d.team === 'blue') {
+        if (d.team === this.player.team) {
           actor.vis = new CS.Visibility(); actor.vis.rays = 100;
           this.visInstances.push(actor.vis);
         }
         if (d.elite) {
           actor.elite = true; actor.maxHp = 150;
-        }
-        if (actor.human) {
-          this.addHumanAura(actor);
         }
         this.bots.push(actor);
       }
@@ -857,13 +831,12 @@ CS.MainScene = class extends Phaser.Scene {
       const b = this.bots[i];
       if (!seen.has(b.netId)) {
         b.sprite.destroy(); b.shadow.destroy();
-        if (b.aura) b.aura.destroy();
         const vi = this.visInstances.indexOf(b.vis);
         if (vi >= 0) this.visInstances.splice(vi, 1);
         this.bots.splice(i, 1);
       }
     }
-    if (s.state === 'over' && previousState !== 'over') this.endGame(this.scoreBlue >= this.scoreRed);
+    if (s.state === 'over' && previousState !== 'over') this.endGame(this.scoreRed > this.scoreBlue);
     this.bullets = s.bullets.map(b => ({ ...b }));
     this.impactFlashes = s.impacts || [];
     this.flashes = s.flashes.map(f => ({ ...f }));
@@ -872,6 +845,13 @@ CS.MainScene = class extends Phaser.Scene {
   applyNetActor(a, d) {
     if (!d.alive || d.reloading || d.weaponSlot !== 3) { a.scoping=false; a.focus=0; }
     a.kick = d.kick; a.fireCd = d.fireCd; a.botReloadT = d.botReloadT;
+    // Never pan from the opposing spawn or across cover on respawn.
+    if (!a.netTarget || (d.alive && !a.alive) || a.netId !== d.id) {
+      a.netId = d.id;
+      a.x = d.x; a.y = d.y; a.angle = d.angle;
+      a.sprite.setPosition(d.x,d.y).setRotation(d.angle);
+      if (a === this.player) this.updateCamera(0,true);
+    }
     a.netTarget = { x: d.x, y: d.y, angle: d.angle };
     a.hp = d.hp; a.maxHp = d.maxHp;
     if (a === this.player && a.weaponSlot === d.weaponSlot && d.ammo < a.ammo) {
@@ -883,7 +863,8 @@ CS.MainScene = class extends Phaser.Scene {
     a.weaponSlot = d.weaponSlot; a.ammo = d.ammo; a.reserve = d.reserve;
     if (d.alive && !a.alive) {
       a.alive = true;
-      a.sprite.setVisible(a.team === 'blue'); a.shadow.setVisible(a.team === 'blue');
+      const visible = a.team === this.player.team;
+      a.sprite.setVisible(visible); a.shadow.setVisible(visible);
       if (a.sprite.body) a.sprite.body.enable = false;
     } else if (!d.alive && a.alive) {
       a.alive = false;
@@ -1146,6 +1127,7 @@ CS.MainScene = class extends Phaser.Scene {
 
   // ================= BULLETS =================
   updateBullets(dt) {
+    const actors = [this.player,...this.bots];
     for (let i = this.bullets.length - 1; i >= 0; i--) {
       const b = this.bullets[i];
       b.px = b.x; b.py = b.y;
@@ -1158,22 +1140,10 @@ CS.MainScene = class extends Phaser.Scene {
         const t = CS.segRect(b.px, b.py, b.x, b.y, w);
         if (t >= 0 && t < bestT) bestT = t;
       }
-      if (b.team === 'blue') {
-        for (const bot of this.bots) {
-          if (!bot.alive || bot.team !== 'red') continue;
-          const t = CS.segCircle(b.px, b.py, b.x, b.y, bot.x, bot.y, bot.r + 3);
-          if (t >= 0 && t < bestT) { bestT = t; hitEntity = bot; }
-        }
-      } else {
-        if (this.player.alive) {
-          const t = CS.segCircle(b.px, b.py, b.x, b.y, this.player.x, this.player.y, this.player.r + 3);
-          if (t >= 0 && t < bestT) { bestT = t; hitEntity = this.player; }
-        }
-        for (const bot of this.bots) {
-          if (!bot.alive || bot.team !== 'blue') continue;
-          const t = CS.segCircle(b.px, b.py, b.x, b.y, bot.x, bot.y, bot.r + 3);
-          if (t >= 0 && t < bestT) { bestT = t; hitEntity = bot; }
-        }
+      for (const actor of actors) {
+        if (!actor.alive || actor.team === b.team) continue;
+        const t = CS.segCircle(b.px,b.py,b.x,b.y,actor.x,actor.y,actor.r + 3);
+        if (t >= 0 && t < bestT) { bestT = t; hitEntity = actor; }
       }
 
       if (bestT <= 1) {
@@ -1244,7 +1214,6 @@ CS.MainScene = class extends Phaser.Scene {
     e.sprite.setVelocity(0, 0);
     if (e.sprite.body) e.sprite.body.enable = false;
     e.sprite.setVisible(false); e.shadow.setVisible(false);
-    if (e.aura) e.aura.setVisible(false);
     // blood pool + directional spatter
     this.addDecal('blood' + Math.floor(Math.random() * 3), e.x, e.y, 5, 1.4 + Math.random() * 0.6, 0.9);
     const baseAngle = sprayAngle != null ? sprayAngle : Math.random() * Math.PI * 2;
@@ -1264,9 +1233,9 @@ CS.MainScene = class extends Phaser.Scene {
       }
     }
     CS.SFX.death();
+    if (attacker?.human && attacker.team !== e.team) attacker.kills++;
     if (e.team === 'red') {
       this.scoreBlue++;
-      if (attacker?.human) attacker.kills++;
       this.addFeed('blue', attacker === this.player ? 'YOU' : (attacker ? attacker.name : 'BLUE'), 'red', e.name);
       if (Math.hypot(e.x - this.player.x, e.y - this.player.y) < 450) this.addTrauma(e.elite ? 0.2 : 0.1);
     } else if (e === this.player) {
@@ -1341,10 +1310,10 @@ CS.MainScene = class extends Phaser.Scene {
     if (e === this.player || e.remote) {
       e.loadouts = CS.freshLoadouts();
       e.weaponSlot = 1; this.applyLoadout(e);
-      e.sprite.setTexture('soldier_blue_m4');
+      e.sprite.setTexture(`soldier_${e.team}_m4`);
       e.bloom = 0; e.reloading = false; e.grenades = 2;
     }
-    e.sprite.setVisible(e.team === 'blue'); e.shadow.setVisible(e.team === 'blue');
+    e.sprite.setVisible(e.team === this.player.team); e.shadow.setVisible(e.team === this.player.team);
     e.sprite.setAlpha(1);
     if (e === this.player) this.updateCamera(0, true);
   }
@@ -1419,18 +1388,13 @@ CS.MainScene = class extends Phaser.Scene {
     this.allyPolys = [];
     for (const bot of this.bots) {
       bot.x = bot.sprite.x; bot.y = bot.sprite.y;
-      if (!p.scoping && bot.team === 'blue' && bot.alive && bot.vis) {
+      if (!p.scoping && bot.team === p.team && bot.alive && bot.vis) {
         bot.vis.compute(bot.x, bot.y, bot.angle);
         if (bot.vis.polygon.length) this.allyPolys.push(bot.vis.polygon);
       }
       if (bot.alive) CS.Sprites.stepActor(bot,dt,this.elapsed);
-      if (bot.team === 'red') continue;
+      if (bot.team !== p.team) continue;
       bot.shadow.setPosition(bot.x+9, bot.y+7).setScale(1.25);
-      if (bot.aura) {
-        bot.aura.setPosition(bot.x, bot.y);
-        bot.aura.setAlpha(0.32 + 0.12 * Math.sin(this.elapsed * 4 + bot.phase));
-        bot.aura.setVisible(bot.alive);
-      }
     }
 
     // particles + ambient dust motes
@@ -1662,11 +1626,12 @@ CS.MainScene = class extends Phaser.Scene {
         ui.ammoPips.appendChild(s);
       }
     }
-    ui.scoreProgressFill.style.width = (this.scoreBlue * 10) + '%';
+    ui.scoreProgressFill.style.width = ((p.team === 'red' ? this.scoreRed : this.scoreBlue) * 10) + '%';
+    ui.scoreProgressFill.style.background = 'var(--'+p.team+')';
     ui.slots.forEach(s => s.classList.toggle('active', +s.dataset.slot === p.weaponSlot));
     ui.scoreBlue.textContent = this.scoreBlue;
     ui.scoreRed.textContent = this.scoreRed;
-    ui.bots.textContent = this.bots.filter(b => b.alive && b.team === 'red').length;
+    ui.bots.textContent = this.bots.filter(b => b.alive && b.team !== p.team).length;
 
   }
 

@@ -169,7 +169,7 @@ CS.Sprites = (() => {
 
     // All poses share the same pivot and physics body.
     for (const team of ['blue','red']) {
-      for (const weapon of team === 'red' ? ['m4'] : ['m4','pump','sniper']) {
+      for (const weapon of ['m4','pump','sniper']) {
         const frame = (name,step,lateral) => {
           const c = makeCanvas(64,64);
           drawSoldier(c.getContext('2d'),team,weapon,step,lateral,name);
